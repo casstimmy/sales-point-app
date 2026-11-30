@@ -23,6 +23,11 @@ export default async function handler(req, res) {
       });
     }
 
+    const openingFloat = Number(openingBalance);
+    if (!Number.isFinite(openingFloat) || openingFloat < 0) {
+      return res.status(400).json({ message: "Opening balance must be zero or more" });
+    }
+
     // Get store - if storeId is not provided, fetch the default store
     let resolvedStoreId = storeId;
     
@@ -60,13 +65,25 @@ export default async function handler(req, res) {
       locationId,
       staffId,
       staffName: staffName || "Unknown",
-      openingBalance: parseFloat(openingBalance),
+      openingBalance: openingFloat,
       status: "OPEN",
       date: new Date().setHours(0, 0, 0, 0),
       transactionCount: 0, // Start at 0 - no transactions yet
     });
 
     await newTill.save();
+
+    // Two tills can pass the check above at the same moment (two devices, or a
+    // double tap). After saving, the oldest OPEN till for this location wins and
+    // any newer one removes itself, so a location never ends up with two open tills.
+    const firstOpenTill = await Till.findOne({ locationId, status: "OPEN" }).sort({ _id: 1 });
+    if (firstOpenTill && String(firstOpenTill._id) !== String(newTill._id)) {
+      await Till.deleteOne({ _id: newTill._id, transactionCount: 0 });
+      return res.status(400).json({
+        message: "A till is already open for this location",
+        existingTill: firstOpenTill,
+      });
+    }
 
     console.log(`✅ Till opened by ${staffName} - Balance: ${openingBalance}`);
 
@@ -79,7 +96,6 @@ export default async function handler(req, res) {
     return res.status(500).json({
       message: "Failed to open till",
       error: error.message,
-      details: error.stack,
     });
   }
 }

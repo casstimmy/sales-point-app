@@ -9,6 +9,8 @@ const LocationSchema = new mongoose.Schema(
     email: { type: String },                       
     code: { type: String },                        
     isActive: { type: Boolean, default: true },
+    // Which public website uses this location's details: "store", "hotel" or none.
+    publicSite: { type: String, enum: ["", "store", "hotel"], default: "" },
     // Tenders and Categories specific to this location
     tenders: [{ type: mongoose.Schema.Types.ObjectId, ref: "Tender" }],
     categories: [{ type: mongoose.Schema.Types.ObjectId, ref: "Category" }],

@@ -33,6 +33,11 @@ const PUBLIC_GET_PATHS = [
   '/api/till/active',
 ];
 
+// GET routes that check their own cookies (session OR trusted-till cookie).
+const SELF_AUTH_GET_PATHS = [
+  '/api/staff/offline-credentials',
+];
+
 function isPublicGetPath(pathname) {
   return PUBLIC_GET_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
@@ -166,6 +171,10 @@ export async function middleware(request) {
 
   // Public GETs are limited to login/offline bootstrap data only.
   if (request.method === 'GET' && isPublicGetPath(pathname)) {
+    return NextResponse.next();
+  }
+
+  if (request.method === 'GET' && SELF_AUTH_GET_PATHS.includes(pathname)) {
     return NextResponse.next();
   }
 

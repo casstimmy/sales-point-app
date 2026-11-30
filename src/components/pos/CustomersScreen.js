@@ -149,6 +149,11 @@ export default function CustomersScreen({ onNavigateToMenu }) {
       showToast('Name and phone are required', 'warning');
       return;
     }
+    const isCredit = formData.isCreditCustomer || formData.type === 'CREDIT';
+    if (isCredit && !(Number(formData.creditLimit) > 0)) {
+      showToast('Set a credit limit above zero for a credit customer', 'warning');
+      return;
+    }
 
     try {
       setAdding(true);
@@ -173,6 +178,10 @@ export default function CustomersScreen({ onNavigateToMenu }) {
         });
         setShowAddForm(false);
         showToast('Customer added successfully!', 'success');
+      } else {
+        let data = {};
+        try { data = await response.json(); } catch (parseError) {}
+        showToast(data?.message || 'Could not add this customer', response.status === 403 ? 'warning' : 'error');
       }
     } catch (error) {
       console.error('Failed to add customer:', error);
@@ -303,7 +312,7 @@ export default function CustomersScreen({ onNavigateToMenu }) {
             <input
               type="number"
               min="0"
-              placeholder="Credit limit"
+              placeholder={formData.isCreditCustomer || formData.type === 'CREDIT' ? 'Credit limit (required)' : 'Credit limit'}
               value={formData.creditLimit}
               onChange={(e) => setFormData({ ...formData, creditLimit: e.target.value })}
               className="px-3 py-2 border border-blue-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"

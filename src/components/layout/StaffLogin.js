@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { getOfflinePinErrorMessage, refreshOfflineCredentials, verifyOfflinePin } from "../../lib/offlinePin";
 import { useRouter } from "next/router";
 import Image from "next/image";
 import { useStaff } from "../../context/StaffContext";
@@ -69,6 +70,19 @@ const pickLocationId = (locationList = [], preferredId = "") => {
  * - PIN/Passcode entry (right side)
  * - Real-time clock and status
  */
+// A slow or dead connection must not leave staff stuck on the sign-in screen:
+// after this long the till signs in offline instead.
+const ONLINE_LOGIN_TIMEOUT_MS = 8000;
+
+const fetchWithTimeout = (url, options = {}, timeoutMs = ONLINE_LOGIN_TIMEOUT_MS) => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
+};
+
+const waitAtMost = (promise, timeoutMs) =>
+  Promise.race([promise, new Promise((resolve) => setTimeout(resolve, timeoutMs))]);
+
 export default function StaffLogin() {
   const router = useRouter();
   const { login, setCurrentTill, setCachedTenders } = useStaff();
@@ -705,7 +719,18 @@ export default function StaffLogin() {
     }
   }, [isOnline]);
 
-  const attemptOfflineLogin = useCallback(async (reason) => {
+  const attemptOfflineLogin = useCallback(async (reason, { pinAlreadyVerified = false } = {}) => {
+    // With no server to check the passcode, it is checked against the staff
+    // passcode list this till saved the last time it was online.
+    // Returning true means "handled" (signed in, or an error is already shown).
+    if (!pinAlreadyVerified) {
+      const pinCheck = await verifyOfflinePin(selectedStaff, pin);
+      if (!pinCheck.ok) {
+        setPin("");
+        setError(getOfflinePinErrorMessage(pinCheck));
+        return true;
+      }
+    }
     console.log(`📱 OFFLINE LOGIN - ${reason}`);
     console.log(`   Available locations from cache: ${locations.map(l => l.name).join(', ')}`);
     console.log(`   Available staff from cache: ${staff.map(s => s.name).join(', ')}`);
@@ -722,7 +747,7 @@ export default function StaffLogin() {
 
     console.log("✅ Login successful (OFFLINE MODE)!");
     console.log("📍 Staff:", selectedStaffData.name, "Location:", selectedLocationData.name);
-    console.log("⚠️ NOTE: Running in OFFLINE mode - PIN validation skipped");
+    console.log("⚠️ NOTE: Running in OFFLINE mode - passcode checked against the saved staff list");
 
     void preloadPosShell(selectedStaffData, selectedLocationData);
 
@@ -758,13 +783,17 @@ export default function StaffLogin() {
     setLoginData({ staff: selectedStaffData, location: selectedLocationData });
     setShowOpenTillModal(true);
     return true;
-  }, [locations, staff, selectedStaff, selectedLocation, login, setCurrentTill, router, setError, getPendingTillCloseIds, preloadPosShell]);
+  }, [locations, staff, selectedStaff, selectedLocation, pin, login, setCurrentTill, router, setError, getPendingTillCloseIds, preloadPosShell]);
 
   const handleLogin = useCallback(async () => {
     if (!selectedStore || !selectedLocation || !selectedStaff || pin.length !== 4) {
       setError("Please select store, location, staff, and enter 4-digit passcode");
       return;
     }
+
+    // Set once the server has accepted the passcode, so a network drop later in
+    // this sign-in doesn't ask for it to be checked again.
+    let pinVerifiedOnline = false;
 
     try {
       setLoading(true);
@@ -781,7 +810,7 @@ export default function StaffLogin() {
 
       // Try to login online first
       if (isOnline) {
-        const response = await fetch("/api/staff/login", {
+        const response = await fetchWithTimeout("/api/staff/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(loginPayload),
@@ -798,22 +827,28 @@ export default function StaffLogin() {
 
         if (response.ok && data?.staff && data?.location) {
           console.log("✅ Login successful (ONLINE)!");
+          pinVerifiedOnline = true;
+          // Save every staff member's passcode hash so anyone can sign in offline later.
+          void refreshOfflineCredentials();
           console.log("📍 Staff:", data.staff?.name, "Location:", data.location?.name);
           const normalizedStaffData = normalizeStaffMember(data.staff);
           void preloadPosShell(normalizedStaffData, data.location);
           
           // Sync pending offline till/transactions before checking current till
           try {
-            await syncPendingTillOpens();
-            await syncPendingTransactions();
-            await syncPendingTillCloses();
+            // Don't hold up sign-in on a slow connection; sync carries on in the background.
+            await waitAtMost((async () => {
+              await syncPendingTillOpens();
+              await syncPendingTransactions();
+              await syncPendingTillCloses();
+            })(), 10000);
           } catch (err) {
             console.warn('⚠️ Sync before till check failed:', err?.message || err);
           }
 
           // Check if till is already open for this location
           console.log("🔍 Checking for existing open till for location:", selectedLocation);
-          const tillCheckResponse = await fetch(
+          const tillCheckResponse = await fetchWithTimeout(
             `/api/till/current?locationId=${selectedLocation}`
           );
           
@@ -855,7 +890,7 @@ export default function StaffLogin() {
     } catch (error) {
       console.error("❌ Login error:", error);
 
-      if (await attemptOfflineLogin("Network error")) {
+      if (await attemptOfflineLogin("Network error", { pinAlreadyVerified: pinVerifiedOnline })) {
         return;
       }
 
@@ -932,12 +967,13 @@ export default function StaffLogin() {
         (locationItem) => String(locationItem?._id || locationItem?.id || "") === tillLocationId
       );
 
-      // If not found in local data, refresh and try again
-      if (!staffMember || !location) {
+      // If not found in local data, refresh and try again (only possible online)
+      if ((!staffMember || !location) && navigator.onLine) {
+        try {
         console.log("⚠️ Staff or location not found in local data - refreshing...");
         
         // Refresh staff data
-        const staffResponse = await fetch("/api/staff/list");
+        const staffResponse = await fetchWithTimeout("/api/staff/list");
         if (staffResponse.ok) {
           const staffData = await staffResponse.json();
           const staffList = staffData.data || staffData || [];
@@ -949,7 +985,7 @@ export default function StaffLogin() {
         }
 
         // Refresh locations data
-        const locResponse = await fetch("/api/store/init-locations");
+        const locResponse = await fetchWithTimeout("/api/store/init-locations");
         if (locResponse.ok) {
           const locData = await locResponse.json();
           if (locData.store && Array.isArray(locData.store.locations)) {
@@ -962,6 +998,9 @@ export default function StaffLogin() {
               (locationItem) => String(locationItem?.name || "").trim().toLowerCase() === String(till?.locationName || "").trim().toLowerCase()
             );
           }
+        }
+        } catch (refreshError) {
+          console.warn("Could not refresh staff/locations:", refreshError?.message || refreshError);
         }
       }
 
@@ -979,23 +1018,41 @@ export default function StaffLogin() {
         return;
       }
 
-      // Verify PIN online before resuming
-      if (isOnline) {
-        const response = await fetch("/api/staff/login", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            store: tillStoreId,
-            staff: staffMember._id,
-            pin: pin,
-          }),
-        });
+      // Check the passcode online; if the server can't be reached (or is down),
+      // check it against the saved staff list so the till can still be resumed.
+      let pinVerified = false;
+      if (isOnline && navigator.onLine) {
+        try {
+          const response = await fetchWithTimeout("/api/staff/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              store: tillStoreId,
+              staff: staffMember._id,
+              pin: pin,
+            }),
+          });
 
-        if (!response.ok) {
-          let data = {};
-          try { data = await response.json(); } catch (e) {}
+          if (response.ok) {
+            pinVerified = true;
+            void refreshOfflineCredentials();
+          } else if (response.status < 500) {
+            let data = {};
+            try { data = await response.json(); } catch (e) {}
+            setPin("");
+            setError(data?.message || "Incorrect passcode. Please try again.");
+            return;
+          }
+        } catch (networkError) {
+          console.warn("Online passcode check failed, checking offline:", networkError?.message || networkError);
+        }
+      }
+
+      if (!pinVerified) {
+        const pinCheck = await verifyOfflinePin(staffMember._id, pin);
+        if (!pinCheck.ok) {
           setPin("");
-          setError(data?.message || "Incorrect passcode. Please try again.");
+          setError(getOfflinePinErrorMessage(pinCheck));
           return;
         }
       }
@@ -1016,7 +1073,7 @@ export default function StaffLogin() {
       let fullTill = till;
       if (navigator.onLine && till?._id && !String(till._id).startsWith('offline-till-')) {
         try {
-          const tillResponse = await fetch(`/api/till/${till._id}`);
+          const tillResponse = await fetchWithTimeout(`/api/till/${till._id}`);
           if (tillResponse.ok) {
             const tillData = await tillResponse.json();
             if (tillData?.till) fullTill = { ...till, ...tillData.till };

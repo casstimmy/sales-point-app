@@ -8,6 +8,10 @@ import { getUiSettings } from "@/src/lib/uiSettings";
 import { ToastContainer } from "@/src/components/common/Toast";
 import { ConfirmDialogContainer } from "@/src/components/common/ConfirmDialog";
 import PrintPreview from "@/src/components/common/PrintPreview";
+import { refreshOfflineCredentials } from "@/src/lib/offlinePin";
+
+// How often a till that stays online re-downloads the staff passcode list.
+const OFFLINE_CREDENTIALS_REFRESH_MS = 30 * 60 * 1000;
 
 export default function App({ Component, pageProps }) {
   // Register service worker for offline support
@@ -22,6 +26,22 @@ export default function App({ Component, pageProps }) {
           console.error('❌ Service Worker registration failed:', error);
         });
     }
+  }, []);
+
+  // Keep the staff passcode list on this till up to date, so every staff member
+  // can sign in offline: when the app opens, when the internet comes back, and
+  // every 30 minutes while online.
+  useEffect(() => {
+    const refresh = () => {
+      void refreshOfflineCredentials();
+    };
+    refresh();
+    window.addEventListener("online", refresh);
+    const timer = window.setInterval(refresh, OFFLINE_CREDENTIALS_REFRESH_MS);
+    return () => {
+      window.removeEventListener("online", refresh);
+      window.clearInterval(timer);
+    };
   }, []);
 
   useEffect(() => {

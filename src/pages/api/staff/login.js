@@ -3,7 +3,7 @@ import { Staff } from "@/src/models/Staff";
 import Store from "@/src/models/Store";
 import bcrypt from "bcryptjs";
 import { normalizePosPermissions } from "@/src/lib/posPermissions";
-import { setSessionCookie } from "@/src/lib/sessionAuth";
+import { setDeviceCookie, setSessionCookie } from "@/src/lib/sessionAuth";
 import { sanitizeString } from "@/src/lib/apiValidation";
 
 const sendError = (res, status, code, message, details = {}) =>
@@ -178,6 +178,8 @@ export default async function handler(req, res) {
 
     // Set session cookie for API auth
     setSessionCookie(res, String(staffMember._id));
+    // Marks this till as trusted so it can keep staff passcodes for offline sign-in.
+    setDeviceCookie(res);
 
     return res.status(200).json({
       success: true,
