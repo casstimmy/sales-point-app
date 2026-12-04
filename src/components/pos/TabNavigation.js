@@ -5,14 +5,20 @@
  * - MENU: Product selection and ordering
  * - CUSTOMERS: Customer management
  * - ORDERS: Order history and management
+ * - BAKERY: Bakery batch out to drivers and wholesale customers (Warehouse till only)
  */
 
 import React from 'react';
+import { useStaff } from '../../context/StaffContext';
+import { isBakeryLocation } from '../../lib/bakeryLocation';
 
 export default function TabNavigation({ activeTab, onTabChange }) {
+  const { location } = useStaff();
+  const tabs = ['MENU', 'CUSTOMERS', 'ORDERS', ...(isBakeryLocation(location) ? ['BAKERY'] : [])];
+
   return (
     <div className="bg-neutral-300 rounded-lg flex gap-1 px-1.5 py-1.5 items-center w-full text-[11px] sm:text-xs">
-      {['MENU', 'CUSTOMERS', 'ORDERS'].map(tab => (
+      {tabs.map(tab => (
         <button
           key={tab}
           onClick={() => onTabChange(tab)}
