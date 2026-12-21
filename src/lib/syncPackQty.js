@@ -1,6 +1,6 @@
 /**
  * Parent-child product quantity management.
- * 
+ *
  * RULE: Child qty is ALWAYS derived from parent: child.qty = parent.qty * qtyPerPack.
  * Child qty must NEVER be decremented/incremented directly.
  *
@@ -15,81 +15,79 @@
  *
  * deriveChildQty(productId):
  *   Recalculates child qty from parent. Use after any non-sale qty change.
+ *
+ * updateInventoryForSale and reverseInventoryForRefund accept optional { session, Product } so the
+ * desktop app's sync can apply a till's stock changes to the cloud database, inside the same MongoDB
+ * transaction as the sale (src/lib/sync/cloudApply.js). Without them the app's own Product model is used.
  */
 
 import Product from "@/src/models/Product";
 import { isRoomProduct } from "@/src/lib/roomReservations";
 
-/**
- * Smart inventory update for a sale. Replaces the old for-loop + syncParentChildQty pattern.
- * items = [{ productId, qty, name? }]
- */
-export async function updateInventoryForSale(items) {
+const isChildUnit = (product) =>
+  Boolean(product && product.isChildProduct && product.parentProduct && product.packType !== "pack");
+
+async function applyInventoryChange(items, sign, { session = null, Product: ProductModel = Product } = {}) {
   if (!items || items.length === 0) return;
 
-  const validItems = items.filter(i => i.productId && i.qty && !isRoomProduct(i));
+  const validItems = items.filter(i => i.productId && Number(i.qty) && !isRoomProduct(i));
   if (validItems.length === 0) return;
 
-  // Pre-fetch all sold products to know which are children/parents
+  // Pre-fetch all products to know which are children/parents
   const productIds = validItems.map(i => i.productId);
-  const soldProducts = await Product.find({ _id: { $in: productIds } })
+  const products = await ProductModel.find({ _id: { $in: productIds } })
     .select("_id isChildProduct parentProduct packType qtyPerPack productType")
+    .session(session)
     .lean();
-  const productMap = new Map(soldProducts.map(p => [String(p._id), p]));
+  const productMap = new Map(products.map(p => [String(p._id), p]));
 
-  // Separate: normal/parent decrements vs child-to-parent redirects
-  const directDecrements = [];          // normal + parent products
-  const childToParent = new Map();      // parentId -> total child units sold
+  // Separate: normal/parent changes vs child-to-parent redirects
+  const directChanges = [];             // normal + parent products
+  const childToParent = new Map();      // parentId -> total child units
 
   for (const item of validItems) {
     const product = productMap.get(String(item.productId));
+    if (isRoomProduct(product)) continue;
 
-    if (isRoomProduct(product)) {
-      continue;
-    }
-
-    if (product && product.isChildProduct && product.parentProduct && product.packType !== "pack") {
-      // CHILD sold -> DO NOT touch child qty. Redirect to parent.
+    if (isChildUnit(product)) {
+      // CHILD -> DO NOT touch child qty. Redirect to parent.
       const parentId = String(product.parentProduct);
-      const current = childToParent.get(parentId) || 0;
-      childToParent.set(parentId, current + item.qty);
-      console.log(`📦 Child "${item.name || item.productId}" sold ${item.qty} units → redirecting to parent ${parentId}`);
+      childToParent.set(parentId, (childToParent.get(parentId) || 0) + Number(item.qty));
     } else {
-      // Normal or parent product -> decrement directly
-      directDecrements.push(item);
+      directChanges.push(item);
     }
   }
 
-  // 1. Decrement normal/parent products
-  for (const item of directDecrements) {
-    const result = await Product.findByIdAndUpdate(
+  // 1. Normal/parent products change directly
+  for (const item of directChanges) {
+    const result = await ProductModel.findByIdAndUpdate(
       item.productId,
-      { $inc: { quantity: -item.qty } },
-      { new: true }
+      { $inc: { quantity: sign * Number(item.qty) } },
+      { new: true, session }
     );
     if (result) {
-      console.log(`✅ ${item.name || item.productId}: sold ${item.qty}, remaining ${result.quantity}`);
+      console.log(`✅ ${item.name || item.productId}: ${sign < 0 ? "sold" : "restocked"} ${item.qty}, now ${result.quantity}`);
     }
   }
 
-  // 2. Decrement parents for child sales (convert units to packs)
-  for (const [parentId, totalUnitsSold] of childToParent.entries()) {
-    const parent = await Product.findById(parentId).select("qtyPerPack").lean();
+  // 2. Parents change for child units (units converted to packs)
+  for (const [parentId, totalUnits] of childToParent.entries()) {
+    const parent = await ProductModel.findById(parentId).select("qtyPerPack").session(session).lean();
     if (parent && parent.qtyPerPack > 0) {
-      const packDecrement = totalUnitsSold / parent.qtyPerPack;
-      const updated = await Product.findByIdAndUpdate(
+      const packs = totalUnits / parent.qtyPerPack;
+      const updated = await ProductModel.findByIdAndUpdate(
         parentId,
-        { $inc: { quantity: -packDecrement } },
-        { new: true }
+        { $inc: { quantity: sign * packs } },
+        { new: true, session }
       );
-      console.log(`📦 Parent ${parentId}: -${packDecrement} packs (${totalUnitsSold} units sold), remaining ${updated.quantity}`);
+      console.log(`📦 Parent ${parentId}: ${sign < 0 ? "-" : "+"}${packs} packs (${totalUnits} units), now ${updated?.quantity}`);
     }
   }
 
   // 3. Derive child qty for ALL affected parents
   const affectedParentIds = new Set([
     ...childToParent.keys(),
-    ...directDecrements
+    ...directChanges
       .filter(item => {
         const p = productMap.get(String(item.productId));
         return p && p.packType === "pack" && p.qtyPerPack > 0;
@@ -98,109 +96,68 @@ export async function updateInventoryForSale(items) {
   ]);
 
   for (const parentId of affectedParentIds) {
-    const parent = await Product.findById(parentId).select("quantity qtyPerPack").lean();
+    const parent = await ProductModel.findById(parentId).select("quantity qtyPerPack").session(session).lean();
     if (!parent || !parent.qtyPerPack) continue;
 
-    const child = await Product.findOne({
+    const child = await ProductModel.findOne({
       parentProduct: parentId,
       isChildProduct: true,
       packType: { $ne: "pack" },
-    }).select("_id").lean();
+    }).select("_id").session(session).lean();
 
     if (child) {
       const newChildQty = parent.quantity * parent.qtyPerPack;
-      await Product.findByIdAndUpdate(child._id, { $set: { quantity: newChildQty } });
+      await ProductModel.findByIdAndUpdate(child._id, { $set: { quantity: newChildQty } }, { session });
       console.log(`🔗 Child ${child._id} qty derived = ${parent.quantity} × ${parent.qtyPerPack} = ${newChildQty}`);
     }
   }
 }
 
 /**
+ * Smart inventory update for a sale. Replaces the old for-loop + syncParentChildQty pattern.
+ * items = [{ productId, qty, name? }]
+ */
+export async function updateInventoryForSale(items, options) {
+  await applyInventoryChange(items, -1, options);
+}
+
+/**
  * Reverse inventory for a refund/restock.
  * items = [{ productId, qty }]
  */
-export async function reverseInventoryForRefund(items) {
-  if (!items || items.length === 0) return;
-
-  const validItems = items.filter(i => i.productId && i.qty && !isRoomProduct(i));
-  if (validItems.length === 0) return;
-
-  const productIds = validItems.map(i => i.productId);
-  const products = await Product.find({ _id: { $in: productIds } })
-    .select("_id isChildProduct parentProduct packType qtyPerPack productType")
-    .lean();
-  const productMap = new Map(products.map(p => [String(p._id), p]));
-
-  const directIncrements = [];
-  const childToParent = new Map();
-
-  for (const item of validItems) {
-    const product = productMap.get(String(item.productId));
-    if (isRoomProduct(product)) continue;
-    if (product && product.isChildProduct && product.parentProduct && product.packType !== "pack") {
-      const parentId = String(product.parentProduct);
-      const current = childToParent.get(parentId) || 0;
-      childToParent.set(parentId, current + Number(item.qty));
-    } else {
-      directIncrements.push(item);
-    }
-  }
-
-  for (const item of directIncrements) {
-    await Product.findByIdAndUpdate(item.productId, { $inc: { quantity: Number(item.qty) } });
-  }
-
-  for (const [parentId, totalUnits] of childToParent.entries()) {
-    const parent = await Product.findById(parentId).select("qtyPerPack").lean();
-    if (parent && parent.qtyPerPack > 0) {
-      await Product.findByIdAndUpdate(parentId, { $inc: { quantity: totalUnits / parent.qtyPerPack } });
-    }
-  }
-
-  // Derive child qty for all affected parents
-  const allParentIds = new Set([
-    ...childToParent.keys(),
-    ...directIncrements
-      .filter(item => {
-        const p = productMap.get(String(item.productId));
-        return p && p.packType === "pack" && p.qtyPerPack > 0;
-      })
-      .map(item => String(item.productId)),
-  ]);
-
-  for (const parentId of allParentIds) {
-    await deriveChildQty(parentId);
-  }
+export async function reverseInventoryForRefund(items, options) {
+  await applyInventoryChange(items, 1, options);
 }
 
 /**
  * Derive child qty from parent after any direct parent qty change.
  * Works if you pass either a parent ID or a child ID.
+ * Optional { Product } for another connection (the desktop app's bakery works on the cloud database).
  */
-export async function deriveChildQty(productId) {
+export async function deriveChildQty(productId, { Product: ProductModel = Product } = {}) {
   try {
-    const product = await Product.findById(productId)
+    const product = await ProductModel.findById(productId)
       .select("isChildProduct parentProduct packType qtyPerPack quantity")
       .lean();
     if (!product) return;
 
-    if (product.isChildProduct && product.parentProduct && product.packType !== "pack") {
-      const parent = await Product.findById(product.parentProduct)
+    if (isChildUnit(product)) {
+      const parent = await ProductModel.findById(product.parentProduct)
         .select("quantity qtyPerPack")
         .lean();
       if (parent && parent.qtyPerPack > 0) {
         const newChildQty = parent.quantity * parent.qtyPerPack;
-        await Product.findByIdAndUpdate(productId, { $set: { quantity: newChildQty } });
+        await ProductModel.findByIdAndUpdate(productId, { $set: { quantity: newChildQty } });
       }
     } else if (product.packType === "pack" && product.qtyPerPack > 0) {
-      const child = await Product.findOne({
+      const child = await ProductModel.findOne({
         parentProduct: productId,
         isChildProduct: true,
         packType: { $ne: "pack" },
       }).select("_id").lean();
       if (child) {
         const newChildQty = product.quantity * product.qtyPerPack;
-        await Product.findByIdAndUpdate(child._id, { $set: { quantity: newChildQty } });
+        await ProductModel.findByIdAndUpdate(child._id, { $set: { quantity: newChildQty } });
       }
     }
   } catch (err) {

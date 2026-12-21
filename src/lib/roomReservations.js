@@ -46,6 +46,17 @@ export function getRoomReservationDetails(entity = {}) {
   };
 }
 
+/**
+ * Nights in a room booking, which is the quantity the room is sold at: its price is for one night.
+ * The day of leaving isn't a night. 0 when the booking has no dates.
+ */
+export function getRoomNights(entity = {}) {
+  const { checkInAt, checkOutAt } = getRoomReservationDetails(entity);
+  if (!checkInAt || !checkOutAt) return 0;
+  const nights = Math.round((new Date(checkOutAt) - new Date(checkInAt)) / (24 * 60 * 60 * 1000));
+  return Math.max(1, nights);
+}
+
 export function hasCompleteRoomReservation(entity = {}) {
   const reservation = getRoomReservationDetails(entity);
   return Boolean(

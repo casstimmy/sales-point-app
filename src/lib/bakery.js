@@ -2,23 +2,21 @@
  * Server helpers for bakery batch out on the till.
  *
  * The rules match the inventory admin app's Bakery page (lib/bakery.js there):
- * the bakery works from the Warehouse, bakery products are the products in the
- * Pastry category (and categories under it), and batches are sold at cost price.
+ * the bakery works from the Warehouse, bread goes out only from the baking batches the
+ * baker recorded there, and batches are sold at cost price.
+ *
+ * Functions that read or write the database take the models to use (src/lib/bakeryModels.js).
  */
 import mongoose from "mongoose";
-import Product from "@/src/models/Product";
-import Store from "@/src/models/Store";
-import { Category } from "@/src/models/Category";
-import { BakeryBatch } from "@/src/models/Bakery";
 import { deriveChildQty } from "@/src/lib/syncPackQty";
 import { normalizeStaffRole } from "@/src/lib/posPermissions";
 
 export const BAKERY_SALES_CHANNEL = "BAKERY_BATCH";
 export const BAKERY_TENDER_NAME = "Bakery batch";
-export const BAKERY_CATEGORY_LABEL = "Pastry";
-export const RECIPIENT_TYPES = ["driver", "wholesale"];
+export const RECIPIENT_TYPES = ["staff", "wholesale"];
+// Baking batches older than this are not offered for batch out (stale bread goes in as a loss)
+export const OPEN_PRODUCTION_DAYS = 7;
 
-const BAKERY_CATEGORY_NAME = /^\s*pastr(y|ies)\s*$/i;
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 export class BakeryError extends Error {
@@ -39,9 +37,9 @@ export function sendBakeryError(res, error, fallback) {
 export const isDuplicateKey = (error, field) =>
   error?.code === 11000 && (!field || Object.prototype.hasOwnProperty.call(error?.keyPattern || {}, field));
 
-/** Runs work inside a database transaction; returns what the work returns. */
-export async function inTransaction(work) {
-  const session = await mongoose.startSession();
+/** Runs work inside a database transaction on the models' connection; returns what the work returns. */
+export async function inTransaction(work, models) {
+  const session = await (models?.connection || mongoose.connection).startSession();
   try {
     let result;
     await session.withTransaction(async () => {
@@ -63,6 +61,11 @@ export const toQty = (value) => {
   return Number.isFinite(number) ? Math.round(number * 10000) / 10000 : NaN;
 };
 
+export const toObjectId = (value) => {
+  const id = String(value?._id || value || "");
+  return mongoose.Types.ObjectId.isValid(id) ? new mongoose.Types.ObjectId(id) : null;
+};
+
 /** Lagos calendar day (UTC+1, no daylight saving) as YYYY-MM-DD. */
 export const getLagosDayKey = (date = new Date()) => new Date(date.getTime() + 60 * 60 * 1000).toISOString().slice(0, 10);
 
@@ -70,6 +73,8 @@ export const resolveDayKey = (value) => {
   const key = String(value || "").trim();
   return DATE_KEY.test(key) ? key : getLagosDayKey();
 };
+
+export const shiftDay = (dayKey, days) => new Date(Date.parse(`${dayKey}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
 
 export const newRequestId = (value) => {
   const id = String(value || "").trim().slice(0, 100);
@@ -84,7 +89,7 @@ const normalizeToken = (value) => String(value || "").trim().toLowerCase();
  * The bakery works from the Warehouse for now. Found by name ("Warehouse", or a
  * name containing it), then by the location the store website uses.
  */
-export async function getBakeryLocation() {
+export async function getBakeryLocation({ Store }) {
   const store = await Store.findOne({ "locations.0": { $exists: true } })
     .select("locations._id locations.name locations.publicSite")
     .lean();
@@ -96,70 +101,108 @@ export async function getBakeryLocation() {
   return location ? { _id: location._id, name: location.name } : null;
 }
 
-/** Product.category values of the Pastry category and every category under it. */
-export async function getBakeryCategoryValues() {
-  const categories = await Category.find({}).select("_id name parent").lean();
-  const ids = new Set(categories.filter((category) => BAKERY_CATEGORY_NAME.test(category.name || "")).map((category) => String(category._id)));
-  let grew = ids.size > 0;
-  while (grew) {
-    grew = false;
-    for (const category of categories) {
-      if (category.parent && ids.has(String(category.parent)) && !ids.has(String(category._id))) {
-        ids.add(String(category._id));
-        grew = true;
+export const productionLineKey = (productionId, productId) => `${String(productionId || "")}:${String(productId)}`;
+
+const emptyUsage = () => ({ sentOut: 0, stillOut: 0, returned: 0, sold: 0, lost: 0, used: 0 });
+
+/**
+ * What has been taken from baking batches, per batch line ("productionId:productId"):
+ * sentOut, stillOut (on batches not closed), returned / sold (on closed batches),
+ * lost (losses against the batch, waiting or approved), and used = stillOut + sold + lost,
+ * what can no longer be sent out. Returned bread is back in stock, so it can go out again.
+ * Same rules as getProductionUsage() in inventory-admin-app/lib/bakery.js.
+ */
+export async function getProductionUsage({ BakeryBatch, BakeryLoss }, productionIds, { session } = {}) {
+  const ids = [...new Set((productionIds || []).map(String))].map(toObjectId).filter(Boolean);
+  const usage = new Map();
+  if (!ids.length) return usage;
+
+  const [batches, losses] = await Promise.all([
+    BakeryBatch.find({ "items.productionId": { $in: ids }, status: { $ne: "cancelled" } })
+      .select("status items.productionId items.productId items.qtyOut items.qtyReturned")
+      .session(session || null)
+      .lean(),
+    BakeryLoss.find({ productionId: { $in: ids }, status: { $in: ["pending", "approved"] } })
+      .select("productionId productId qty")
+      .session(session || null)
+      .lean(),
+  ]);
+
+  const wanted = new Set(ids.map(String));
+  const entry = (productionId, productId) => {
+    const key = productionLineKey(productionId, productId);
+    if (!usage.has(key)) usage.set(key, emptyUsage());
+    return usage.get(key);
+  };
+  for (const batch of batches) {
+    for (const item of batch.items || []) {
+      if (!item.productionId || !wanted.has(String(item.productionId))) continue;
+      const row = entry(item.productionId, item.productId);
+      const out = Number(item.qtyOut || 0);
+      row.sentOut += out;
+      if (batch.status === "out") {
+        row.stillOut += out;
+      } else {
+        const back = Number(item.qtyReturned || 0);
+        row.returned += back;
+        row.sold += out - back;
       }
     }
   }
-  const names = categories.filter((category) => ids.has(String(category._id))).map((category) => String(category.name || ""));
-  const namesById = new Map(categories.map((category) => [String(category._id), String(category.name || "").trim()]));
+  for (const loss of losses) entry(loss.productionId, loss.productId).lost += Number(loss.qty || 0);
+  for (const row of usage.values()) {
+    Object.keys(row).forEach((key) => { row[key] = toQty(row[key]); });
+    row.used = toQty(row.stillOut + row.sold + row.lost);
+  }
+  return usage;
+}
+
+/** A baking batch with, per line, what happened to its bread and what is left. */
+export function describeProduction(production, usage) {
+  const lines = (production.items || []).map((item) => {
+    const row = usage.get(productionLineKey(production._id, item.productId)) || emptyUsage();
+    const baked = toQty(Number(item.qty || 0));
+    return {
+      productId: String(item.productId),
+      name: item.name,
+      unitCost: toMoney(item.unitCost),
+      baked,
+      sentOut: row.sentOut,
+      stillOut: row.stillOut,
+      returned: row.returned,
+      sold: row.sold,
+      lost: row.lost,
+      left: toQty(Math.max(0, baked - row.used)),
+    };
+  });
   return {
-    found: ids.size > 0,
-    values: [...new Set([...ids, ...names, ...names.map((name) => name.trim())].filter(Boolean))],
-    namesById,
+    _id: String(production._id),
+    batchNumber: production.batchNumber,
+    dayKey: production.dayKey,
+    createdAt: production.createdAt,
+    recordedBy: production.recordedBy?.name || "",
+    notes: production.notes || "",
+    lines,
+    baked: toQty(lines.reduce((sum, line) => sum + line.baked, 0)),
+    left: toQty(lines.reduce((sum, line) => sum + line.left, 0)),
   };
 }
 
 /**
- * Checks product lines and loads name, category and cost price.
- * Lines for the same product are added together. Only Pastry products.
- * Returns { items } or { error }.
+ * Baking batches of the last OPEN_PRODUCTION_DAYS days at the bakery location, oldest first
+ * (older bread goes out first), each with what is left per line.
  */
-export async function loadBakeryLines(lines) {
-  const merged = new Map();
-  for (const line of Array.isArray(lines) ? lines : []) {
-    const productId = String(line?.productId || "");
-    const qty = toQty(line?.qty);
-    if (!productId && !qty) continue;
-    if (!mongoose.Types.ObjectId.isValid(productId)) return { error: "Pick a product for every line." };
-    if (!Number.isFinite(qty) || qty <= 0) return { error: "Every quantity must be more than zero." };
-    merged.set(productId, toQty((merged.get(productId) || 0) + qty));
-  }
-  if (merged.size === 0) return { error: "Add at least one product." };
-
-  const bakery = await getBakeryCategoryValues();
-  if (!bakery.found) return { error: `There's no ${BAKERY_CATEGORY_LABEL} category. Ask an admin to add it.` };
-
-  const products = await Product.find({ _id: { $in: [...merged.keys()] } })
-    .select("_id name costPrice category isArchived productType")
+export async function loadRecentProductions(models, location, { today = getLagosDayKey() } = {}) {
+  const productions = await models.BakeryProduction.find({
+    locationId: location._id,
+    status: { $ne: "voided" },
+    dayKey: { $gte: shiftDay(today, -(OPEN_PRODUCTION_DAYS - 1)), $lte: today },
+  })
+    .sort({ createdAt: 1 })
+    .limit(200)
     .lean();
-  const byId = new Map(products.map((product) => [String(product._id), product]));
-
-  const items = [];
-  for (const [productId, qty] of merged) {
-    const product = byId.get(productId);
-    if (!product || product.isArchived) return { error: "One of the products was not found or is archived." };
-    if (product.productType === "room" || !bakery.values.includes(String(product.category || ""))) {
-      return { error: `${product.name} isn't a ${BAKERY_CATEGORY_LABEL} product.` };
-    }
-    items.push({
-      productId: product._id,
-      name: product.name,
-      category: bakery.namesById.get(String(product.category)) || String(product.category || ""),
-      qty,
-      unitCost: toMoney(product.costPrice),
-    });
-  }
-  return { items };
+  const usage = await getProductionUsage(models, productions.map((entry) => entry._id));
+  return productions.map((entry) => describeProduction(entry, usage));
 }
 
 /**
@@ -169,7 +212,8 @@ export async function loadBakeryLines(lines) {
  * the same as till sales do. Returns the ids to pass to syncDerivedQuantities()
  * after the transaction commits.
  */
-export async function applyStockChanges(changes, { session } = {}) {
+export async function applyStockChanges(changes, { session, models }) {
+  const { Product } = models;
   const ids = [...new Set(changes.map((change) => String(change.productId)))];
   const products = await Product.find({ _id: { $in: ids } })
     .select("_id isChildProduct parentProduct packType qtyPerPack")
@@ -215,9 +259,9 @@ export async function applyStockChanges(changes, { session } = {}) {
   return { deriveIds: [...deriveIds] };
 }
 
-export async function syncDerivedQuantities(ids = []) {
+export async function syncDerivedQuantities(ids = [], { Product }) {
   for (const id of ids) {
-    await deriveChildQty(id);
+    await deriveChildQty(id, { Product });
   }
 }
 
@@ -227,8 +271,8 @@ export function summarizeBatch(items) {
   return { valueOut, valueReturned, valueSold: toMoney(valueOut - valueReturned) };
 }
 
-/** Next batch number for a day, e.g. BB-20261204-003: one after the highest saved so far. */
-export async function nextBatchNumber(dayKey) {
+/** Next batch-out number for a day, e.g. BB-20261204-003: one after the highest saved so far. */
+export async function nextBatchNumber(dayKey, { BakeryBatch }) {
   const prefix = `BB-${dayKey.replace(/-/g, "")}-`;
   const last = await BakeryBatch.findOne({ batchNumber: { $regex: `^${prefix}` } })
     .sort({ batchNumber: -1 })

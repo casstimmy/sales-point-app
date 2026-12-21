@@ -9,6 +9,8 @@
  * the cashier cannot key in.
  */
 
+import { ROOM_PRODUCT_TYPE, getRoomReservationDetails, isRoomProduct } from "./roomReservations";
+
 const toNumber = (value) => {
   const number = Number(value);
   return Number.isFinite(number) ? number : 0;
@@ -139,6 +141,8 @@ export function toSaleItems(cart, pricing = priceCart(cart)) {
       discount: line.lineDiscount || 0,
       promoAdjustment: line.promoAdjustment || 0,
       netTotal: line.lineTotal ?? wholeNaira(toNumber(item.price) * toNumber(item.quantity)),
+      // A room carries its guest and dates, so the sale marks the room as taken
+      ...(isRoomProduct(item) ? { productType: ROOM_PRODUCT_TYPE, reservationDetails: getRoomReservationDetails(item) } : {}),
     };
   });
 }

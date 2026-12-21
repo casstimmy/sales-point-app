@@ -27,7 +27,7 @@ import { getSyncMeta } from '../lib/indexedDB';
 import { showToast } from '../components/common/Toast';
 import { doesPromotionApplyToItem, getMaxLineDiscount, priceCart, toSaleItems } from '../lib/cartPricing';
 import { toPromotionSnapshot } from '../lib/promotionRules';
-import { getRoomReservationDetails, isRoomProduct } from '../lib/roomReservations';
+import { getRoomNights, getRoomReservationDetails, isRoomProduct } from '../lib/roomReservations';
 
 // ============================================================================
 // CONTEXT DEFINITION
@@ -306,7 +306,7 @@ export function CartProvider({ children }) {
                 name: product.name,
                 category: product.category,
                 price: product.price,
-                quantity: 1,
+                quantity: getRoomNights(product) || 1,
                 notes: roomReservationDetails?.notes || item.notes || '',
                 productType: product.productType,
                 roomStatus: product.roomStatus || item.roomStatus || 'available',
@@ -328,7 +328,8 @@ export function CartProvider({ children }) {
             name: product.name,
             category: product.category,
             price: product.price,
-            quantity: 1,
+            // A room is charged for each night of the stay
+            quantity: (isRoom && getRoomNights(product)) || 1,
             discount: 0,
             notes: roomReservationDetails?.notes || '',
             productType: product.productType || 'standard',
@@ -357,7 +358,7 @@ export function CartProvider({ children }) {
           activeCart: {
             ...prev.activeCart,
             items: prev.activeCart.items.map(item =>
-              item.id === itemId ? { ...item, quantity: 1 } : item
+              item.id === itemId ? { ...item, quantity: getRoomNights(item) || 1 } : item
             ),
           },
         };
@@ -535,9 +536,9 @@ export function CartProvider({ children }) {
       productId: item.id,
       name: item.name,
       price: item.price,
-      quantity: isRoomProduct(item) ? 1 : item.quantity,
+      quantity: item.quantity,
       salePriceIncTax: item.price,
-      qty: isRoomProduct(item) ? 1 : item.quantity,
+      qty: item.quantity,
       reservationDetails: isRoomProduct(item) ? getRoomReservationDetails(item) : undefined,
     }));
 

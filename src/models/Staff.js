@@ -69,6 +69,11 @@ const StaffSchema = new Schema(
       default: true,
     },
 
+    // Set in the inventory admin app (Staff → Bakery): takes bakery batches out from the
+    // Warehouse till, even when not shown on the till's login screen. No default here, so the
+    // till never writes it.
+    bakerySales: { type: Boolean },
+
     // Clock in/out records
     clockRecords: [
       {

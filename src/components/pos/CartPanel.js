@@ -419,9 +419,9 @@ export default function CartPanel() {
           ...saleLines[index],
           productId: item.id,
           name: item.name,
-          quantity: isRoomProduct(item) ? 1 : item.quantity,
+          quantity: item.quantity,
           price: item.price,
-          qty: isRoomProduct(item) ? 1 : item.quantity,
+          qty: item.quantity,
           salePriceIncTax: item.price,
           notes: item.notes || "",
           reservationDetails: isRoomProduct(item) ? getRoomReservationDetails(item) : undefined,
@@ -1119,7 +1119,7 @@ export default function CartPanel() {
                         {/* Quantity Control - Center */}
                         {isRoomItem ? (
                           <div className="rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-center text-xs font-bold">
-                            ROOM BOOKING · QTY FIXED AT 1
+                            ROOM BOOKING · {item.quantity} {item.quantity === 1 ? "NIGHT" : "NIGHTS"}
                           </div>
                         ) : (
                           <>

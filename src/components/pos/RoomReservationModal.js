@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import AlphaKeyboardModal from "../common/AlphaKeyboardModal";
 import NumKeypad from "../common/NumKeypad";
+import { getRoomNights } from "../../lib/roomReservations";
 
 function toDateInputValue(value) {
   if (!value) return "";
@@ -78,6 +79,10 @@ export default function RoomReservationModal({ product, initialReservation, onCl
 
   if (!product) return null;
 
+  const rate = Math.round(product.salePriceIncTax || 0);
+  const datesInOrder = Boolean(checkInDate && checkOutDate) && checkOutDate > checkInDate;
+  const nights = datesInOrder ? getRoomNights({ reservationDetails: { checkInAt: checkInDate, checkOutAt: checkOutDate } }) : 0;
+
   const openTextKeyboard = (fieldName) => {
     setActiveTextField(fieldName);
     setError("");
@@ -133,7 +138,7 @@ export default function RoomReservationModal({ product, initialReservation, onCl
       <div className="w-full max-w-xl rounded-2xl border border-neutral-200 bg-white shadow-2xl overflow-hidden">
         <div className="border-b border-neutral-200 bg-gradient-to-r from-cyan-600 to-cyan-700 px-5 py-4 text-white">
           <div className="text-lg font-bold">Book Room</div>
-          <div className="text-sm text-cyan-100 mt-1">{product.name} · ₦{Math.round(product.salePriceIncTax || 0).toLocaleString()}</div>
+          <div className="text-sm text-cyan-100 mt-1">{product.name} · ₦{rate.toLocaleString()} a night</div>
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
@@ -203,8 +208,17 @@ export default function RoomReservationModal({ product, initialReservation, onCl
             />
           </label>
 
-          <div className="rounded-xl border border-cyan-100 bg-cyan-50 px-4 py-3 text-sm text-cyan-900">
-            Room bookings stay at a fixed quantity of 1 and save guest details with the transaction.
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-cyan-100 bg-cyan-50 px-4 py-3 text-sm text-cyan-900">
+            {nights > 0 ? (
+              <>
+                <span>
+                  {nights} {nights === 1 ? "night" : "nights"} × ₦{rate.toLocaleString()}
+                </span>
+                <span className="text-lg font-bold">₦{(nights * rate).toLocaleString()}</span>
+              </>
+            ) : (
+              <span>Choose a check-out date after check-in to see the price.</span>
+            )}
           </div>
 
           {error && (

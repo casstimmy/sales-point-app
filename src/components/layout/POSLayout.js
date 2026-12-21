@@ -20,6 +20,7 @@ import { saveUiSettings } from "@/src/lib/uiSettings";
 import { getUiSettings } from "@/src/lib/uiSettings";
 import { getStoreLogo, setStoreLogo } from "@/src/lib/logoCache";
 import { hasPosPermission } from "@/src/lib/posPermissions";
+import { isBakeryLocation } from "@/src/lib/bakeryLocation";
 import { getOptimisticStoreData, primePosBootstrapFromLiveData, readPosBootstrap } from "@/src/lib/posBootstrap";
 
 export default function POSLayout({ children }) {
@@ -344,10 +345,15 @@ export default function POSLayout({ children }) {
               <TabNavigation activeTab={activeTab} onTabChange={setActiveTab} />
             </div>
 
-            {/* Cart Panel - Takes remaining height */}
-            <div className="flex-1 overflow-y-auto">
-              <CartPanel />
-            </div>
+            {/* Cart Panel - Takes remaining height. On the bakery till's BAKERY tab this space shows
+                the batch being sent out instead (BakeryBatchScreen renders into it). */}
+            {activeTab === "BAKERY" && isBakeryLocation(location) ? (
+              <div id="bakery-side-panel" className="flex min-h-0 flex-1 flex-col border-t border-neutral-100" />
+            ) : (
+              <div className="flex-1 overflow-y-auto">
+                <CartPanel />
+              </div>
+            )}
           </div>
         </div>
 
