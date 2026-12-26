@@ -1106,9 +1106,10 @@ export function shouldShowPlaceholder(product) {
 
 /**
  * Get completed transactions from IndexedDB
+ * @param {{ withCredit?: boolean }} options - withCredit also returns sales made on credit
  * @returns {Promise<Array>} Array of completed transactions
  */
-export async function getCompletedTransactions() {
+export async function getCompletedTransactions({ withCredit = false } = {}) {
   try {
     const db = await openSalesPosDb();
 
@@ -1123,7 +1124,8 @@ export async function getCompletedTransactions() {
         
         // Filter for completed transactions
         const completed = allTransactions.filter(tx => 
-          tx.status === 'completed' || tx.status === 'COMPLETE' || tx.status === 'complete'
+          tx.status === 'completed' || tx.status === 'COMPLETE' || tx.status === 'complete' ||
+          (withCredit && tx.status === 'credit')
         );
         
         console.log(`📋 Found ${completed.length} completed transactions in IndexedDB`);

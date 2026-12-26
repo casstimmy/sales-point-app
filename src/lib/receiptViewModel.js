@@ -38,6 +38,21 @@ export function formatReceiptNaira(amount) {
   })}`;
 }
 
+/** Item-row amounts: whole naira without ".00" so the item columns fit narrow rolls. */
+export function formatReceiptNairaCompact(amount) {
+  const value = toNumber(amount);
+  const whole = Number.isInteger(Math.round(value * 100) / 100);
+  return `₦${value.toLocaleString('en-NG', {
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+export function normalizeReceiptFontWeight(value) {
+  const weight = cleanString(value).toLowerCase();
+  return weight === 'light' || weight === 'bold' ? weight : 'normal';
+}
+
 export function formatReceiptDateTime(value) {
   const date = value ? new Date(value) : new Date();
   if (Number.isNaN(date.getTime())) return '';
@@ -104,6 +119,7 @@ const getNamedAdjustments = (transaction, baseDiscount, incrementAmount) => {
     transaction?.appliedPromotion?.name ||
     transaction?.customerType
   ) || 'Discount';
+
   pushAmountLine(lines, discountName, baseDiscount, 'subtract');
 
   const incrementName = cleanString(
@@ -143,7 +159,7 @@ const getNamedAdjustments = (transaction, baseDiscount, incrementAmount) => {
   return lines;
 };
 
-const getQrImageSrc = (settings) => {
+export const getQrImageSrc = (settings) => {
   const dataUrl = cleanString(settings?.qrDataUrl);
   if (dataUrl) return dataUrl;
 
@@ -167,6 +183,18 @@ const getDirectorMemoAccount = (settings = {}) => {
   };
 };
 
+/**
+ * The number on a sale's receipt: the same on the first print, on every reprint and in ORDERS, before
+ * and after the sale reaches the server. It comes from the id the till gives each payment
+ * ("pos-<time>-<letters>"), which is saved with the sale; a held or edited sale keeps the ids of its
+ * later payments in appliedEditIds. Sales without one use their record's id.
+ */
+export function receiptNumberOf(sale) {
+  const id = cleanString(sale?.appliedEditIds?.at?.(-1) || sale?.externalId || sale?.clientId || sale?._id || sale?.id);
+  const time = /^(?:[a-z]+[-_])*(\d{13})(?:[-_]|$)/i.exec(id)?.[1];
+  return (time || id.replace(/^[a-z-]+:/i, '')).slice(0, 12).toUpperCase();
+}
+
 export function buildReceiptViewModel(transaction = {}, settings = {}) {
   const rawItems = Array.isArray(transaction.items) ? transaction.items : [];
   const items = rawItems.map((item) => {
@@ -174,24 +202,32 @@ export function buildReceiptViewModel(transaction = {}, settings = {}) {
     const unitPrice = getItemUnitPrice(item);
     const lineTotal = getLineTotal(item);
 
+    // A product promotion is printed under its item, by name, with what it saved
+    const details = item?.discountDetails;
+    const promoSaving = details?.mode === 'promotion' ? toNumber(item?.discount, 0) : 0;
+
     return {
       name: getItemName(item),
       quantity,
       unitPrice,
       lineTotal,
+      ...(promoSaving > 0 ? { promotion: { name: cleanString(details.reason) || 'Promotion', saving: promoSaving } } : {}),
     };
   });
 
   const itemSubtotal = items.reduce((sum, item) => sum + item.lineTotal, 0);
   const subtotal = toNumber(transaction.subtotal, itemSubtotal) || itemSubtotal;
   const tax = toNumber(transaction.tax, 0);
-  const discount = toNumber(transaction.discount ?? transaction.discountAmount, 0);
+  const promotionSavings = items.reduce((sum, item) => sum + (item.promotion?.saving || 0), 0);
+  // The sale's discount includes its promotions. They have their own line, so the discount line
+  // keeps the rest (a discount staff gave, a customer campaign)
+  const discount = Math.max(0, toNumber(transaction.discount ?? transaction.discountAmount, 0) - promotionSavings);
   const incrementAmount = toNumber(transaction.incrementAmount, 0);
   const adjustmentLines = getNamedAdjustments(transaction, discount, incrementAmount);
   const adjustmentTotal = adjustmentLines.reduce((sum, line) => (
     line.type === 'subtract' ? sum - line.amount : sum + line.amount
   ), 0);
-  const computedTotal = Math.max(0, subtotal + tax + adjustmentTotal);
+  const computedTotal = Math.max(0, subtotal + tax - promotionSavings + adjustmentTotal);
   const total = toNumber(transaction.total, computedTotal) || computedTotal;
   const change = toNumber(transaction.change, 0);
   const amountPaid = toNumber(transaction.amountPaid, total);
@@ -203,11 +239,17 @@ export function buildReceiptViewModel(transaction = {}, settings = {}) {
   const storePhone = cleanString(settings.storePhone || transaction.locationPhone);
   const website = cleanString(settings.website);
   const email = cleanString(settings.email);
-  const contactLine = [storePhone ? `Tel: ${storePhone}` : '', website, email].filter(Boolean).join(' | ');
-  const receiptId = cleanString(transaction._id || transaction.id || transaction.externalId || transaction.clientId).slice(0, 12).toUpperCase();
-  const tenderPayments = Array.isArray(transaction.tenderPayments) && transaction.tenderPayments.length > 0
-    ? transaction.tenderPayments
-    : [{ tenderName: transaction.tenderType || 'CASH', amount: amountPaid || total }];
+  const contactLine = [storePhone ? `Tel: ${storePhone}` : '', website, email].filter(Boolean).join(' • ');
+  const receiptId = cleanString(transaction.receiptNumber) || receiptNumberOf(transaction);
+  const isUnpaid = paymentStatus === 'UNPAID';
+  // A receipt printed before payment (e.g. PRINT from the cart) has no payment to show
+  const tenderPayments = isUnpaid
+    ? []
+    : Array.isArray(transaction.tenderPayments) && transaction.tenderPayments.length > 0
+      ? transaction.tenderPayments
+      : [{ tenderName: transaction.tenderType || 'CASH', amount: amountPaid || total }];
+  // Subtotal only adds information when discounts, promotions, fees or tax change it
+  const showSubtotal = tax > 0 || adjustmentLines.length > 0 || promotionSavings > 0 || Math.abs(subtotal - total) >= 0.01;
 
   return {
     companyName,
@@ -220,18 +262,20 @@ export function buildReceiptViewModel(transaction = {}, settings = {}) {
     dateTime: formatReceiptDateTime(transaction.createdAt || transaction.timestamp || transaction.completedAt),
     receiptId,
     staffName: cleanString(transaction.staffName || transaction.staff?.name || 'POS Staff'),
-    tillLabel: cleanString(transaction.tillNumber || transaction.tillId) || 'Till',
     status: paymentStatus,
     fontSize: normalizeReceiptFontSize(settings.fontSize),
     fontFamily: cleanString(settings.fontFamily) || 'Arial',
+    fontWeight: normalizeReceiptFontWeight(settings.fontWeight),
     items,
+    promotionSavings,
     totalQuantity: items.reduce((sum, item) => sum + item.quantity, 0),
     subtotal,
+    showSubtotal,
     tax,
     adjustmentLines,
     total,
     amountPaid,
-    change,
+    change: isUnpaid ? 0 : change,
     tenderPayments: tenderPayments.map((payment) => ({
       name: cleanString(payment?.tenderName || payment?.name || transaction.tenderType || 'CASH'),
       amount: toNumber(payment?.amount, total),

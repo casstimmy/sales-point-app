@@ -1,24 +1,70 @@
 /**
- * Printer Configuration Utility
- * 
- * Manages printer settings including connection mode, IP, port, and print method
+ * How this till prints, kept on this till (Printer Settings). The receipt's content and design come
+ * from the inventory app's Receipt Settings.
+ *
+ *   paperAuto      the printout fits the roll chosen in the browser's print window
+ *   paperWidth     80 | 58 (mm roll), when it is set by hand
+ *   marginLeft / marginRight   mm kept clear on each side
+ *   previewFirst   show the receipt on screen before it prints
+ *
+ * This till runs in the browser, so everything prints through the browser's print window: the server
+ * is online and cannot reach a printer in the shop. The Windows till prints without a window.
  */
 
-// Get printer settings from localStorage
+import { getUiSettings } from './uiSettings';
+
+const STORAGE_KEY = 'printerSettings';
+const SETTINGS_VERSION = 1;
+
+export const MAX_SIDE_MARGIN = 12;
+
+// These margins keep the printout inside what the print head can reach
+export const PAPER_PROFILES = {
+  80: { sideMargin: 4 },
+  58: { sideMargin: 3 },
+};
+
+export const getDefaultPrinterSettings = () => ({
+  settingsVersion: SETTINGS_VERSION,
+  paperAuto: true,
+  paperWidth: 80,
+  marginLeft: PAPER_PROFILES[80].sideMargin,
+  marginRight: PAPER_PROFILES[80].sideMargin,
+  // Was one switch for the whole store in System Settings; tills follow it until they choose their own
+  previewFirst: getUiSettings().system?.showPrintPreview !== false,
+});
+
+/** Fills in what is missing. Settings from before this version are dropped: none of them had any effect here. */
+export function normalizePrinterSettings(raw) {
+  const defaults = getDefaultPrinterSettings();
+  if (raw?.settingsVersion !== SETTINGS_VERSION) return defaults;
+  const paperWidth = PAPER_PROFILES[raw.paperWidth] ? Number(raw.paperWidth) : defaults.paperWidth;
+  const margin = (value) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.min(MAX_SIDE_MARGIN, Math.max(0, number)) : PAPER_PROFILES[paperWidth].sideMargin;
+  };
+  return {
+    settingsVersion: SETTINGS_VERSION,
+    paperAuto: raw.paperAuto !== false,
+    paperWidth,
+    marginLeft: margin(raw.marginLeft),
+    marginRight: margin(raw.marginRight),
+    previewFirst: typeof raw.previewFirst === 'boolean' ? raw.previewFirst : defaults.previewFirst,
+  };
+}
+
 export function getPrinterSettings() {
   try {
-    const settings = localStorage.getItem('printerSettings');
-    return settings ? JSON.parse(settings) : getDefaultPrinterSettings();
-  } catch (error) {
-    console.warn('Failed to load printer settings:', error);
+    return normalizePrinterSettings(JSON.parse(localStorage.getItem(STORAGE_KEY)));
+  } catch {
     return getDefaultPrinterSettings();
   }
 }
 
-// Set printer settings
+/** Keeps the settings on this till. Returns whether that worked. */
 export function setPrinterSettings(settings) {
   try {
-    localStorage.setItem('printerSettings', JSON.stringify(settings));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizePrinterSettings(settings)));
     return true;
   } catch (error) {
     console.error('Failed to save printer settings:', error);
@@ -26,120 +72,15 @@ export function setPrinterSettings(settings) {
   }
 }
 
-// Default printer settings
-export function getDefaultPrinterSettings() {
-  return {
-    enabled: true,
-    type: 'xprinter', // xprinter, generic, network
-    connectionMode: 'usb', // usb, network
-    model: 'XP-D200N',
-    ip: '192.168.1.100',
-    port: 9100,
-    printMethod: 'both', // browser, direct, both
-    autoPrint: false, // Auto print without dialog
-    paperWidth: 58, // mm
-    paperSize: 'receipt', // receipt, label, custom
-  };
+/** Page measurements shared by every printout (receipts and the end-of-day report). */
+export function getPrintLayout(settings = getPrinterSettings()) {
+  const { paperAuto, paperWidth, marginLeft, marginRight } = normalizePrinterSettings(settings);
+  return { fitsPaper: paperAuto, paperWidth, marginLeft, marginRight, contentWidth: paperWidth - marginLeft - marginRight };
 }
 
-// Test printer connection
-export async function testPrinterConnection(settings) {
-  if (!settings.ip || !settings.port) {
-    return {
-      success: false,
-      message: 'Printer IP and port required',
-    };
-  }
-
-  try {
-    const response = await fetch('/api/printer/status', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ip: settings.ip,
-        port: settings.port,
-        connectionMode: settings.connectionMode || 'network',
-      }),
-    });
-
-    const data = await response.json();
-    return {
-      success: data.available === true,
-      message: data.message || (data.available ? 'Printer reachable' : 'Printer unavailable'),
-      ...data,
-    };
-  } catch (error) {
-    return {
-      success: false,
-      message: error.message,
-    };
-  }
-}
-
-// Send direct print command
-export async function sendDirectPrint(transaction, receiptSettings, printerSettings) {
-  try {
-    const response = await fetch('/api/printer/print-direct', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        type: 'receipt',
-        transaction,
-        receiptSettings,
-        connectionMode: printerSettings.connectionMode,
-        printerIp: printerSettings.connectionMode === 'network' ? printerSettings.ip : null,
-        printerPort: printerSettings.port,
-      }),
-    });
-
-    const data = await response.json();
-    return data;
-  } catch (error) {
-    console.error('Error sending to printer:', error);
-    return {
-      success: false,
-      message: error.message,
-    };
-  }
-}
-
-// Get printer status
-export async function getPrinterStatus(settings) {
-  try {
-    const response = await fetch('/api/printer/status', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ip: settings.ip,
-        port: settings.port,
-        connectionMode: settings.connectionMode,
-      }),
-    });
-
-    const data = await response.json();
-    return data;
-  } catch (error) {
-    return {
-      available: false,
-      status: 'offline',
-      message: error.message,
-    };
-  }
-}
-
-// Simple function to check if printer is available (returns boolean)
-export async function checkPrinterAvailable(settings = null) {
-  try {
-    const printerSettings = settings || getPrinterSettings();
-    
-    if (!printerSettings.enabled) {
-      return false;
-    }
-
-    const status = await getPrinterStatus(printerSettings);
-    return status.available === true;
-  } catch (error) {
-    console.warn('Printer availability check failed:', error);
-    return false;
-  }
-}
+/** For the side menu: { available, dialog, message } about where receipts go. */
+export const getReceiptPrinterHealth = async () => ({
+  available: false,
+  dialog: true,
+  message: 'Receipts print through the print window.',
+});

@@ -163,6 +163,7 @@ const clearReservedInventory = async (items = []) => {
 const formatTransactionResponse = (transaction) => ({
   id: transaction?._id?.toString?.() || transaction?._id || null,
   _id: transaction?._id?.toString?.() || transaction?._id || null,
+  externalId: transaction?.externalId || null,
   createdAt: transaction?.createdAt || new Date().toISOString(),
   items: transaction?.items || [],
   subtotal: Number(transaction?.subtotal || 0),

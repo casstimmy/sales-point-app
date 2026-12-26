@@ -196,10 +196,7 @@ export default function PaymentPanel() {
 
         const settings = receiptSettings || (await getReceiptSettings());
         setReceiptSettings(settings);
-        await printTransactionReceipt({
-          ...transaction,
-          _id: transaction._id || transaction.id || Date.now().toString(),
-        }, settings).catch(() => {});
+        await printTransactionReceipt(transaction, settings).catch(() => {});
 
         if (result.alreadyProcessed) {
           showToast('Online sale was already recorded for this order.', 'warning');
@@ -291,12 +288,7 @@ export default function PaymentPanel() {
       const settings = receiptSettings || (await getReceiptSettings());
       setReceiptSettings(settings);
 
-      const receiptTransaction = {
-        ...transaction,
-        _id: transaction._id || Date.now().toString(),
-      };
-
-      printTransactionReceipt(receiptTransaction, settings).catch(() => {});
+      printTransactionReceipt(transaction, settings).catch(() => {});
     } catch (error) {
       handleError(error, {
         context: "PaymentPanel - handlePaymentConfirm",

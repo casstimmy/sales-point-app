@@ -56,6 +56,7 @@ import {
   printTransactionReceipt,
   getReceiptSettings,
 } from "../../lib/receiptPrinting";
+import { buildCartReceipt } from "../../lib/reprint";
 import { cartLook } from "../../lib/cardLook";
 import { useUiSettings } from "../../hooks/useUiSettings";
 import AdjustFloatModal from "./AdjustFloatModal";
@@ -483,7 +484,7 @@ export default function CartPanel({ onPay }) {
 
       const settings = receiptSettings || (await getReceiptSettings());
       setReceiptSettings(settings);
-      printTransactionReceipt({ ...transaction, _id: transaction._id || Date.now().toString() }, settings).catch(() => {});
+      printTransactionReceipt(transaction, settings).catch(() => {});
 
       showToast("Credit sale recorded. Stock will reduce and payment is tracked in admin.", "success");
     } catch (error) {
@@ -501,35 +502,8 @@ export default function CartPanel({ onPay }) {
     }
 
     try {
-      const freshTotals = calculateTotals();
-      // Create a temporary transaction object for printing
-      const printTransaction = {
-        items: toSaleItems(activeCart, freshTotals),
-        total: freshTotals.total,
-        subtotal: freshTotals.subtotal,
-        tax: freshTotals.tax,
-        discount: freshTotals.discountAmount || 0,
-        discountName: freshTotals.discountName || '',
-        incrementAmount: freshTotals.incrementAmount || 0,
-        incrementName: freshTotals.incrementName || '',
-        promotionValueType: freshTotals.promotionValueType || null,
-        customerType: activeCart.customer?.type || null,
-        payment: {
-          method: "CASH",
-          amount: freshTotals.total,
-          change: 0,
-        },
-        staffId: staff?._id,
-        staffName: staff?.name,
-        locationId: location?._id,
-        locationName: location?.name,
-        locationAddress: location?.address || "",
-        tillId: till?._id,
-        tillNumber: till?.number,
-        timestamp: new Date(),
-        _id: Date.now().toString(),
-        status: "UNPAID", // Mark receipt as unpaid
-      };
+      // An unpaid receipt of what is in the cart
+      const printTransaction = buildCartReceipt(activeCart, { totals: calculateTotals(), staff, location, till });
 
       // Get receipt settings
       const settings = receiptSettings || (await getReceiptSettings());

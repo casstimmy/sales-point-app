@@ -5,6 +5,7 @@
  */
 import { useState } from "react";
 import { LIMITS, MOST_PER_ROW } from "../../lib/cardLook";
+import { Choice, SizeControl, Tick } from "../settings/SettingsUi";
 import { defaultUiSettings } from "../../lib/uiSettings";
 import { CardGrid, CategoryCard, ProductCard } from "./MenuCards";
 
@@ -58,63 +59,7 @@ function readCached(key, samples) {
   }
 }
 
-/* ------------------------------------------------------------------ controls */
-
-const plainButton = "border border-gray-300 bg-white text-gray-800 hover:bg-gray-50";
-
-function Choice({ label, options, value, onChange }) {
-  return (
-    <div role="group" aria-label={label}>
-      <div className="mb-1 text-sm font-semibold text-gray-700">{label}</div>
-      <div className="flex flex-wrap gap-1.5">
-        {options.map((option) => (
-          <button
-            key={option.label}
-            type="button"
-            aria-pressed={option.value === value}
-            onClick={() => onChange(option.value)}
-            className={`h-10 min-w-10 rounded-lg px-3 text-sm font-semibold ${option.value === value ? "bg-cyan-700 text-white" : plainButton}`}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** − slider + for a size. limits: [lowest, highest, step]. */
-export function SizeControl({ label, value, unit = "%", limits: [low, high, step], onChange }) {
-  const change = (by) => onChange(Math.min(high, Math.max(low, value + by)));
-  const nudge = `h-10 w-10 shrink-0 rounded-lg text-xl font-bold disabled:opacity-40 ${plainButton}`;
-  return (
-    <div>
-      <div className="mb-1 flex justify-between text-sm font-semibold text-gray-700">
-        <span>{label}</span>
-        <span>
-          {value}
-          {unit}
-        </span>
-      </div>
-      <div className="flex items-center gap-3">
-        <button type="button" aria-label={`${label}: less`} disabled={value <= low} onClick={() => change(-step)} className={nudge}>
-          −
-        </button>
-        <input type="range" aria-label={label} min={low} max={high} step={step} value={value} onChange={(event) => onChange(Number(event.target.value))} className="min-w-0 flex-1 cursor-pointer !border-0 !p-0 accent-cyan-700 !shadow-none" />
-        <button type="button" aria-label={`${label}: more`} disabled={value >= high} onClick={() => change(step)} className={nudge}>
-          +
-        </button>
-      </div>
-    </div>
-  );
-}
-
-const Tick = ({ label, checked, onChange }) => (
-  <label className="flex cursor-pointer items-center gap-3 py-1">
-    <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
-    <span className="text-sm font-semibold text-gray-700">{label}</span>
-  </label>
-);
+/* ------------------------------------------------------------------ the section */
 
 function Group({ title, onReset, preview, children }) {
   return (
@@ -130,8 +75,6 @@ function Group({ title, onReset, preview, children }) {
     </section>
   );
 }
-
-/* ------------------------------------------------------------------ the section */
 
 /** onChange(group, changes) puts changes into settings[group]. */
 export default function SizeSettings({ settings, onChange }) {

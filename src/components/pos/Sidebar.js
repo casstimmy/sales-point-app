@@ -36,7 +36,10 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { useCart } from '../../context/CartContext';
 import { useStaff } from '../../context/StaffContext';
-import { checkPrinterAvailable } from '@/src/lib/printerConfig';
+import { getReceiptPrinterHealth } from '@/src/lib/printerConfig';
+import { printTransactionReceipt } from '@/src/lib/receiptPrinting';
+import { buildCartReceipt, getLastSale } from '@/src/lib/reprint';
+import { showToast } from '../common/Toast';
 import { getUiSettings } from '@/src/lib/uiSettings';
 import { hasPosPermission } from '@/src/lib/posPermissions';
 import CloseTillModal from './CloseTillModal';
@@ -62,10 +65,10 @@ const baseMenuSections = [
     label: 'Print',
     icon: faPrint,
     items: [
-      { label: 'Print Current', icon: faPrint },
-      { label: 'Print Previous', icon: faPrint },
-      { label: 'Print Gift Receipt', icon: faPrint },
-      { label: 'Print Historic', icon: faPrint },
+      { id: 'printCurrent', label: 'Print Current', icon: faPrint, hint: 'What is in the cart now, marked unpaid' },
+      { id: 'printPrevious', label: 'Print Previous', icon: faPrint, hint: 'The last sale made on this till' },
+      { id: 'printGift', label: 'Print Gift Receipt', icon: faPrint, hint: 'The last sale, without prices' },
+      { id: 'printHistoric', label: 'Print Historic', icon: faPrint, hint: 'Choose any completed sale' },
     ],
   },
   {
@@ -88,17 +91,18 @@ const baseMenuSections = [
   },
 ];
 
-export default function Sidebar({ isOpen, onToggle, widthClass = 'w-56', mobileWidthClass = 'w-48' }) {
+export default function Sidebar({ isOpen, onToggle, onOpenCompletedSales, widthClass = 'w-56', mobileWidthClass = 'w-48' }) {
   const router = useRouter();
   const [expandedSections, setExpandedSections] = useState({});
   const [isSyncing, setIsSyncing] = useState(false);
   const [showCloseTillModal, setShowCloseTillModal] = useState(false);
   const [showAdjustFloatModal, setShowAdjustFloatModal] = useState(false);
-  const [printerAvailable, setPrinterAvailable] = useState(null);
+  const [printerHealth, setPrinterHealth] = useState(null); // { available, dialog?, message }
   const [checkingPrinter, setCheckingPrinter] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const [uiSettings, setUiSettings] = useState(getUiSettings());
-  const { lastSyncTime, isOnline, pendingSyncCount, manualSync } = useCart();
-  const { staff, till, setCurrentTill } = useStaff();
+  const { lastSyncTime, isOnline, pendingSyncCount, manualSync, activeCart, calculateTotals } = useCart();
+  const { staff, till, location, setCurrentTill } = useStaff();
   const canAccessSettings = hasPosPermission(staff, 'settingsAccess');
   const canAccessPrinterSettings = hasPosPermission(staff, 'printerSettingsAccess');
 
@@ -147,34 +151,56 @@ export default function Sidebar({ isOpen, onToggle, widthClass = 'w-56', mobileW
   };
   const [effectiveTill, setEffectiveTill] = useState(till || null);
 
-  const [builtInPrinterAvailable, setBuiltInPrinterAvailable] = useState(false);
-
-  // Check printer availability on mount only (not periodically)
+  // Look at the printer each time the menu opens, so the dot shows how it is now
   useEffect(() => {
-    const checkPrinter = async () => {
-      try {
-        setCheckingPrinter(true);
-        const available = await checkPrinterAvailable();
-        setPrinterAvailable(available);
-
-        // Also check for built-in / system printer via browser capability
-        const hasBrowserPrint = typeof window !== 'undefined' && typeof window.print === 'function';
-        setBuiltInPrinterAvailable(hasBrowserPrint);
-      } catch (error) {
+    if (!isOpen) return undefined;
+    let current = true;
+    setCheckingPrinter(true);
+    getReceiptPrinterHealth()
+      .catch((error) => {
         console.warn('Failed to check printer:', error);
-        setPrinterAvailable(false);
-      } finally {
+        return { available: false, message: 'Could not check the printer' };
+      })
+      .then((health) => {
+        if (!current) return;
+        setPrinterHealth(health);
         setCheckingPrinter(false);
-      }
-    };
-
-    // Check on mount only - NO periodic checking
-    checkPrinter();
-    
+      });
     return () => {
-      // No interval to clear
+      current = false;
     };
-  }, []);
+  }, [isOpen]);
+
+  const handlePrintItem = async (itemId) => {
+    if (itemId === 'printHistoric') {
+      onOpenCompletedSales?.();
+      return;
+    }
+    if (printing) return;
+    setPrinting(true);
+    try {
+      let receipt;
+      if (itemId === 'printCurrent') {
+        receipt = buildCartReceipt(activeCart, { totals: calculateTotals(), staff, location, till: effectiveTill });
+        if (!receipt) {
+          showToast('The cart is empty. Add items to print.', 'warning');
+          return;
+        }
+      } else {
+        const sale = await getLastSale();
+        if (!sale) {
+          showToast('No sale has been completed on this till yet.', 'warning');
+          return;
+        }
+        receipt = { ...sale, _id: sale._id || sale.externalId || String(sale.id), giftReceipt: itemId === 'printGift' };
+      }
+      const result = await printTransactionReceipt(receipt);
+      if (result.success && result.method !== 'browser') showToast('Receipt sent to the printer', 'success', 2500);
+      else if (result.method === 'none') showToast(result.message || 'Receipt not printed', 'error');
+    } finally {
+      setPrinting(false);
+    }
+  };
 
   useEffect(() => {
     const handleSettingsUpdate = (event) => {
@@ -366,9 +392,15 @@ export default function Sidebar({ isOpen, onToggle, widthClass = 'w-56', mobileW
                         setShowCloseTillModal(true);
                       } else if (item.label === 'Adjust Float') {
                         setShowAdjustFloatModal(true);
+                      } else if (section.id === 'print') {
+                        handlePrintItem(item.id);
                       }
                     }}
-                    disabled={(item.label === 'Close Till' || item.label === 'Adjust Float') && !effectiveTill}
+                    title={item.hint}
+                    disabled={
+                      ((item.label === 'Close Till' || item.label === 'Adjust Float') && !effectiveTill) ||
+                      (section.id === 'print' && printing && item.id !== 'printHistoric')
+                    }
                     className={`w-full flex items-center ${scaleClasses.gap} ${scaleClasses.padding} hover:bg-primary-100 border-l-4 border-transparent hover:border-primary-500 text-left font-semibold text-neutral-700 hover:text-primary-700 transition-colors duration-base disabled:opacity-50 disabled:cursor-not-allowed`}
                   >
                     <FontAwesomeIcon icon={item.icon} className={`${scaleClasses.icon} text-primary-500`} />
@@ -458,23 +490,13 @@ export default function Sidebar({ isOpen, onToggle, widthClass = 'w-56', mobileW
                       onToggle();
                       router.push('/printer-settings');
                     }}
-                    title={
-                      checkingPrinter
-                        ? 'Checking printer...'
-                        : printerAvailable === null
-                        ? 'Printer status unknown'
-                        : printerAvailable
-                        ? 'Thermal Printer Connected — Click to open Printer Settings'
-                        : builtInPrinterAvailable
-                        ? 'System Printer Available (browser print) — Click to open Printer Settings'
-                        : 'Thermal Printer Not Connected — Click to open Printer Settings'
-                    }
+                    title={checkingPrinter || !printerHealth ? 'Checking printer…' : `${printerHealth.message} Click to open Printer Settings.`}
                     className={`relative px-2.5 py-2.5 sm:px-3 sm:py-3 rounded-lg text-sm sm:text-base font-bold shadow-sm transition-colors ${
                       checkingPrinter
                         ? 'bg-yellow-100 text-yellow-800 border border-yellow-300'
-                        : printerAvailable
+                        : printerHealth?.available
                         ? 'bg-green-100 text-green-800 border border-green-300 hover:bg-green-200'
-                        : builtInPrinterAvailable
+                        : printerHealth?.dialog
                         ? 'bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100'
                         : 'bg-red-100 text-red-800 border border-red-300 hover:bg-red-200'
                     }`}
@@ -483,19 +505,24 @@ export default function Sidebar({ isOpen, onToggle, widthClass = 'w-56', mobileW
                     <span className={`absolute -top-1 -right-1 w-3 h-3 rounded-full border-2 border-white ${
                       checkingPrinter
                         ? 'bg-yellow-500 animate-pulse'
-                        : printerAvailable
-                        ? 'bg-green-500 animate-pulse'
-                        : builtInPrinterAvailable
-                        ? 'bg-blue-500 animate-pulse'
+                        : printerHealth?.available
+                        ? 'bg-green-500'
+                        : printerHealth?.dialog
+                        ? 'bg-blue-500'
                         : 'bg-red-500'
                     }`} />
                     <span className="sr-only">
-                      {checkingPrinter ? 'Checking...' : printerAvailable ? 'Active' : builtInPrinterAvailable ? 'System' : 'Inactive'}
+                      {checkingPrinter ? 'Checking printer' : printerHealth?.message || 'Printer settings'}
                     </span>
                   </button>
                 </div>
               )}
             </div>
+          )}
+          {!checkingPrinter && printerHealth && !printerHealth.available && !printerHealth.dialog && (
+            <p role="status" className={`${scaleClasses.text} rounded-lg border border-red-200 bg-red-50 px-3 py-2 font-semibold text-red-800`}>
+              {printerHealth.message}
+            </p>
           )}
           <button
             onClick={handleOpenHelp}

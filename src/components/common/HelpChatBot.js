@@ -45,15 +45,15 @@ const getBotReply = (question) => {
     };
   }
 
-  if (q.includes("print") && (q.includes("receipt") || q.includes("transaction"))) {
+  if (q.includes("printer") || q.includes("thermal") || q.includes("paper")) {
     return {
-      text: "To print a receipt:\n\u2022 From cart: Click the PRINT button at the bottom of the cart panel\n\u2022 From orders: Go to ORDERS > COMPLETE, select a transaction, then click \u2018Print\u2019\n\u2022 Receipts auto-print after payment if thermal printer is configured\n\nConfigure printer in Settings > Printer Settings.",
+      text: "Printer setup, in SETTINGS > Open Printer Settings:\n\u2022 Paper: Automatic, 80 mm or 58 mm roll\n\u2022 Margins: raise the side where words are cut off\n\u2022 Preview: show the receipt before it prints, or not\n\u2022 Print test receipt: tries your choices before you save them\n\nOn a web till, choose the receipt printer once in the browser\u2019s print window. The Windows till finds its own printer, and prints without a window.",
     };
   }
 
   if (q.includes("print")) {
     return {
-      text: "Printing options:\n\u2022 PRINT button in cart panel prints current order\n\u2022 After payment, receipt auto-prints if configured\n\u2022 Go to ORDERS > COMPLETE to reprint past receipts\n\u2022 Configure your thermal printer in Settings > Printer Settings",
+      text: "To print a receipt:\n\u2022 After payment it prints by itself, or shows on screen first if this till is set to\n\u2022 From the cart: press PRINT for an unpaid receipt\n\u2022 Side menu > Print: the current cart, the last sale, a gift receipt without prices, or an older sale\n\u2022 ORDERS > COMPLETE: choose a sale, then Print\n\nPaper, margins and preview are in SETTINGS > Open Printer Settings.",
     };
   }
 
@@ -95,7 +95,7 @@ const getBotReply = (question) => {
 
   if (q.includes("payment") || q.includes("sale") || q.includes("sell") || q.includes("process")) {
     return {
-      text: "To process a sale:\n1. Tap products from the menu to add them to the cart\n2. Adjust quantities using +/- buttons\n3. Click PAY button at the bottom of the cart\n4. Select payment method\n5. Enter amount paid and confirm\n\nThe receipt will print automatically if configured.",
+      text: "To process a sale:\n1. Tap products from the menu to add them to the cart\n2. Adjust quantities using +/- buttons\n3. Click PAY button at the bottom of the cart\n4. Select payment method\n5. Enter amount paid and confirm\n\nThe receipt then prints, or shows on screen first if this till is set to.",
     };
   }
 
@@ -137,13 +137,7 @@ const getBotReply = (question) => {
 
   if (q.includes("setting")) {
     return {
-      text: "Settings options:\n\u2022 Sidebar sections: Show/hide Print, Stock, Apps menus\n\u2022 Till controls: Enable/disable cash entry and float adjustment\n\u2022 Layout: Adjust sidebar, cart panel, content density\n\u2022 Cart panel buttons: Control which action buttons are visible\n\u2022 Content scale: Scale the UI for different screen sizes\n\u2022 Printer: Configure thermal printer (USB or Network)",
-    };
-  }
-
-  if (q.includes("printer") || q.includes("thermal")) {
-    return {
-      text: "Printer setup:\n1. Go to Settings > Open Printer Settings\n2. Enable thermal printer\n3. Choose connection: USB or Network\n4. For network: Enter printer IP and port (default 9100)\n5. Click \u2018Test Connection\u2019 to verify\n\nThe printer icon in the sidebar shows connection status.",
+      text: "SETTINGS has:\n\u2022 Product cards, category cards and the cart: sizes, text and gaps\n\u2022 Side menu sections: show or hide Print, Stock and Apps\n\u2022 Till controls: opening cash and Adjust Float\n\u2022 Payment screen: size, keypad and quick amounts\n\u2022 Content and text size for the whole screen\n\u2022 Login page: locations and buttons shown\n\u2022 Printer Settings: paper, margins, preview and a test receipt\n\nPress Save Settings to keep your changes.",
     };
   }
 

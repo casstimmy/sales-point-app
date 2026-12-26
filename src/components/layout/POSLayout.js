@@ -33,6 +33,7 @@ export default function POSLayout({ children }) {
   const [loadingProgress, setLoadingProgress] = useState(0);
   const [loadingStep, setLoadingStep] = useState("Initializing...");
   const [activeTab, setActiveTab] = useState("MENU");
+  const [ordersView, setOrdersView] = useState(null); // { status, at }: which orders list to open
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [uiSettings, setUiSettings] = useState(getUiSettings());
 
@@ -314,6 +315,11 @@ export default function POSLayout({ children }) {
           <Sidebar
             isOpen={sidebarOpen}
             onToggle={toggleSidebar}
+            onOpenCompletedSales={() => {
+              setSidebarOpen(false);
+              setOrdersView({ status: 'COMPLETE', at: Date.now() });
+              goToTab('ORDERS');
+            }}
             widthClass={sidebarWidths?.desktop}
             mobileWidthClass={sidebarWidths?.mobile}
           />
@@ -346,7 +352,7 @@ export default function POSLayout({ children }) {
 
             {/* Screen content */}
             <div className="flex-1 overflow-auto">
-              {React.cloneElement(children, { activeTab, onTabChange: setActiveTab })}
+              {React.cloneElement(children, { activeTab, onTabChange: setActiveTab, ordersView })}
             </div>
           </div>
 

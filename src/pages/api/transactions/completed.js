@@ -93,6 +93,9 @@ export default async function handler(req, res) {
     // Format transactions for frontend
     const formattedTransactions = transactions.map(tx => ({
       id: tx._id?.toString() || tx.id,
+      // What its receipt number comes from (receiptNumberOf in lib/receiptViewModel.js)
+      externalId: tx.externalId || null,
+      appliedEditIds: tx.appliedEditIds || [],
       createdAt: tx.createdAt,
       total: tx.total || 0,
       subtotal: tx.subtotal || 0,

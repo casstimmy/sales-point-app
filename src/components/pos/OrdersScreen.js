@@ -27,6 +27,7 @@ import { useCart } from '../../context/CartContext';
 import { useStaff } from '../../context/StaffContext';
 import { getCompletedTransactions, cacheCompletedTransactions, getCachedCompletedTransactions } from '../../lib/offlineSync';
 import { getReceiptSettings, printTransactionReceipt } from '../../lib/receiptPrinting';
+import { receiptNumberOf } from '../../lib/receiptViewModel';
 import { hasPosPermission } from '@/src/lib/posPermissions';
 import { showToast } from '../common/Toast';
 
@@ -73,8 +74,12 @@ const getHeldAgeLabel = (value) => {
   return `${days} days ago`;
 };
 
-export default function OrdersScreen({ onNavigateToMenu }) {
+export default function OrdersScreen({ onNavigateToMenu, view = null }) {
   const [activeStatus, setActiveStatus] = useState('HELD');
+  // Opened from the side menu's Print Historic: show the completed sales. Not again on later visits
+  useEffect(() => {
+    if (view?.status && Date.now() - view.at < 2000) setActiveStatus(view.status);
+  }, [view]);
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedTime, setSelectedTime] = useState('');
   const [filteredOrders, setFilteredOrders] = useState([]);
@@ -424,6 +429,7 @@ export default function OrdersScreen({ onNavigateToMenu }) {
 
   const buildPrintableTransaction = useCallback((order) => ({
     _id: String(order.id || Date.now()),
+    receiptNumber: order.receiptNumber,
     createdAt: order.createdAt || new Date().toISOString(),
     items: (order.items || []).map((item) => ({
       productId: item.productId || item.id,
@@ -490,6 +496,7 @@ export default function OrdersScreen({ onNavigateToMenu }) {
 
         return {
           id: tx.id || tx._id,
+          receiptNumber: receiptNumberOf(tx),
           time: tx.createdAt ? new Date(tx.createdAt).toLocaleString() : 'N/A',
           createdAt: tx.createdAt || new Date().toISOString(),
           customer: tx.customerName || 'Walk-in',
@@ -1076,8 +1083,8 @@ export default function OrdersScreen({ onNavigateToMenu }) {
             {/* Transaction Info */}
             <div className="p-3 bg-gray-50 border-b border-gray-200 space-y-2 flex-shrink-0">
               <div className="flex justify-between">
-                <span className="text-gray-600 text-sm">Order ID</span>
-                <span className="font-semibold text-gray-800 text-sm">{detailOrder.id?.toString().slice(-8)}</span>
+                <span className="text-gray-600 text-sm">{detailOrder.receiptNumber ? 'Receipt No.' : 'Order ID'}</span>
+                <span className="font-semibold text-gray-800 text-sm">{detailOrder.receiptNumber || detailOrder.id?.toString().slice(-8)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-600 text-sm">Customer</span>
@@ -1273,7 +1280,9 @@ export default function OrdersScreen({ onNavigateToMenu }) {
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-md">
             <div className="bg-gradient-to-r from-orange-500 to-orange-600 text-white px-6 py-4">
               <h3 className="text-lg font-bold">Refund Transaction</h3>
-              <p className="text-orange-100 text-sm">Order ID: {selectedOrder.id?.toString().slice(-8)}</p>
+              <p className="text-orange-100 text-sm">
+                {selectedOrder.receiptNumber ? `Receipt No. ${selectedOrder.receiptNumber}` : `Order ID: ${selectedOrder.id?.toString().slice(-8)}`}
+              </p>
             </div>
 
             <div className="p-6 space-y-4">

@@ -56,7 +56,7 @@ export const defaultUiSettings = {
   system: {
     contentScale: 100, // percentage (60 - 150) — scales content for screens where resolution can't be adjusted
     textScale: 100, // percentage (80 - 150) — scales the writing on every screen
-    showPrintPreview: true, // show/hide the branded print preview modal (false = print silently)
+    showPrintPreview: true, // receipt shown before printing, on tills that have not chosen in Printer Settings
     autoRefreshProducts: true, // auto-refresh product quantities after each sale when online
     directorMemoAccount: {
       active: false,

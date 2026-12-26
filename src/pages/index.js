@@ -15,7 +15,7 @@ import { useStaff } from '../context/StaffContext';
 import { isBakeryLocation } from '../lib/bakeryLocation';
 import { isHotelLocation } from '../lib/hotelLocation';
 
-export default function POSPage({ activeTab, onTabChange }) {
+export default function POSPage({ activeTab, onTabChange, ordersView }) {
   // Use prop if provided by layout, otherwise use local state
   const [localActiveTab, setLocalActiveTab] = useState('MENU');
   const { location } = useStaff();
@@ -29,7 +29,7 @@ export default function POSPage({ activeTab, onTabChange }) {
       case 'CUSTOMERS':
         return <CustomersScreen onNavigateToMenu={() => setCurrentTab('MENU')} />;
       case 'ORDERS':
-        return <OrdersScreen onNavigateToMenu={() => setCurrentTab('MENU')} />;
+        return <OrdersScreen onNavigateToMenu={() => setCurrentTab('MENU')} view={ordersView} />;
       case 'BAKERY':
         // Batch out is done at the bakery (Warehouse) till only.
         return isBakeryLocation(location) ? <BakeryBatchScreen /> : <MenuScreen />;
