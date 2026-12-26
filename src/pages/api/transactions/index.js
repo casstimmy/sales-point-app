@@ -18,8 +18,7 @@ import Promotion from '@/src/models/Promotion';
 import mongoose from 'mongoose';
 import crypto from 'crypto';
 import { sanitizeBody } from '@/src/lib/apiValidation';
-import { ROOM_STATUSES } from '@/src/lib/roomReservations';
-import { markRoomsFromTransaction, releaseRoomsFromTransaction } from '@/src/lib/roomAvailability';
+import { settleRooms } from '@/src/lib/roomAvailability';
 import {
   applySaleInventoryOnce,
   linkTransactionToTill,
@@ -119,6 +118,15 @@ const toStoredPromotion = (promotion) => {
   };
 };
 
+/** Puts the sale on the hotel stays and rooms it has, if any. The sale itself stands either way. */
+async function updateRooms(transaction, oldItems) {
+  try {
+    await settleRooms(transaction, oldItems);
+  } catch (error) {
+    console.warn('Failed to update hotel rooms for', String(transaction._id), error.message);
+  }
+}
+
 /** Finishes any effects a sale should have but may have missed (crash, timeout, retry). */
 async function ensureSaleEffects(transaction, items, tillId) {
   if (!STOCK_STATUSES.includes(transaction.status)) return;
@@ -128,6 +136,7 @@ async function ensureSaleEffects(transaction, items, tillId) {
   } catch (error) {
     console.warn('Stock update retry failed for', String(transaction._id), error.message);
   }
+  await updateRooms(transaction);
 
   const linkTillId = transaction.tillId || tillId;
   if (transaction.status === 'completed' && linkTillId) {
@@ -371,14 +380,7 @@ export default async function handler(req, res) {
         } catch (updateErr) {
           console.error('Failed to update product quantities:', updateErr.message);
         }
-
-        if (isCompletedTransaction) {
-          try {
-            await markRoomsFromTransaction(mappedItems, savedTransaction, ROOM_STATUSES.RESERVED);
-          } catch (roomOccupancyErr) {
-            console.warn('Failed to update room occupancy:', roomOccupancyErr.message);
-          }
-        }
+        await updateRooms(savedTransaction);
       }
 
       if (isCreditTransaction && savedTransaction.creditCustomerId) {
@@ -576,24 +578,11 @@ export default async function handler(req, res) {
         await linkTransactionToTill(newTillId, existingTransaction._id);
       }
 
-      if (oldWasCompleted) {
-        try {
-          await releaseRoomsFromTransaction(oldItems, existingTransaction);
-        } catch (roomReleaseErr) {
-          console.warn('Failed to release existing room booking state:', roomReleaseErr.message);
-        }
-      }
-
       if (isStockAffectingTransaction) {
         await applySaleInventoryOnce(existingTransaction._id, mappedItems);
-
-        if (isCompletedTransaction) {
-          try {
-            await markRoomsFromTransaction(mappedItems, existingTransaction, ROOM_STATUSES.RESERVED);
-          } catch (roomOccupancyErr) {
-            console.warn('Failed to update room occupancy for edited transaction:', roomOccupancyErr.message);
-          }
-        }
+      }
+      if (isStockAffectingTransaction || oldAffectedStock) {
+        await updateRooms(existingTransaction, oldItems);
       }
 
       if (isCreditTransaction || oldStatus === 'credit') {

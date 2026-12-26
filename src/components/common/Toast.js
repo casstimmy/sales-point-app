@@ -58,7 +58,8 @@ export function Toast({ message, variant = "info", duration = 3000, onClose }) {
       <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${style.iconBg}`}>
         <FontAwesomeIcon icon={style.icon} className="w-4 h-4" />
       </div>
-      <p className="text-sm font-medium flex-1 leading-snug">{message}</p>
+      {/* text-inherit: the global paragraph colour is dark, which can't be read on these backgrounds */}
+      <p className="text-sm font-medium flex-1 leading-snug text-inherit">{message}</p>
       <button
         onClick={() => { setExiting(true); setTimeout(() => onClose?.(), 300); }}
         className="p-1 hover:bg-white/20 rounded-full transition flex-shrink-0"
@@ -78,7 +79,8 @@ export function ToastContainer() {
 
   const addToast = useCallback((detail) => {
     const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev, { id, ...detail }]);
+    // The same message again replaces the one on screen instead of stacking up
+    setToasts((prev) => [...prev.filter((toast) => toast.message !== detail.message), { id, ...detail }]);
   }, []);
 
   const removeToast = useCallback((id) => {

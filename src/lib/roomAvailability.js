@@ -1,99 +1,79 @@
+/**
+ * What a sale does to the hotel's rooms on this till's own database.
+ *
+ * On the web till the stays are kept here, so the sale is put on them (src/lib/hotelStays.js). The
+ * desktop app's own database only marks the room as taken, so it isn't sold twice; the stay is
+ * recorded in the cloud when the sale syncs (src/lib/sync/cloudApply.js).
+ */
 import Product from '@/src/models/Product';
-import {
-  ROOM_PRODUCT_TYPE,
-  ROOM_STATUSES,
-  getRoomReservationDetails,
-  isRoomProduct,
-} from '@/src/lib/roomReservations';
+import { getLagosDayKey } from '@/src/lib/bakery';
+import { ownStayModels } from '@/src/lib/hotelModels';
+import { FREE_ROOM, STAY_SOURCE_PREFIX, closeFinishedStays, hasRooms, settleSale } from '@/src/lib/hotelStays';
+import { ROOM_PRODUCT_TYPE, ROOM_STATUSES, getRoomReservationDetails, isRoomProduct } from '@/src/lib/roomReservations';
 
-function getRoomProductId(item = {}) {
-  return String(item?.productId || item?.id || '').trim();
-}
+const TAKEN = [ROOM_STATUSES.RESERVED, ROOM_STATUSES.OCCUPIED];
 
-function toDateOrNull(value) {
-  if (!value) return null;
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
-
-export async function markRoomsFromTransaction(items = [], transaction = {}, nextStatus = ROOM_STATUSES.RESERVED) {
-  const roomItems = (Array.isArray(items) ? items : []).filter((item) => isRoomProduct(item));
-  if (roomItems.length === 0) return;
-
-  await Promise.all(roomItems.map(async (item) => {
-    const productId = getRoomProductId(item);
-    if (!productId) return;
-
-    const reservation = getRoomReservationDetails(item);
-    await Product.findByIdAndUpdate(productId, {
-      $set: {
-        productType: ROOM_PRODUCT_TYPE,
-        roomStatus: nextStatus,
-        quantity: 0,
-        currentBooking: {
-          guestName: reservation.guestName,
-          guestPhone: reservation.guestPhone,
-          checkInAt: toDateOrNull(reservation.checkInAt),
-          checkOutAt: toDateOrNull(reservation.checkOutAt),
-          notes: reservation.notes,
-          sourceTransactionId: String(transaction?._id || transaction?.externalId || ''),
-          sourceTransactionStatus: String(transaction?.status || ''),
-          updatedAt: new Date(),
+async function markRoomsHere(sale) {
+  const saleId = String(sale._id);
+  const counts = ['completed', 'credit'].includes(sale.status) && sale.subStatus !== 'void';
+  const today = getLagosDayKey();
+  const taken = [];
+  for (const item of counts ? sale.items.filter(isRoomProduct) : []) {
+    const details = getRoomReservationDetails(item);
+    const from = details.checkInAt ? getLagosDayKey(new Date(details.checkInAt)) : today;
+    const until = details.checkOutAt ? getLagosDayKey(new Date(details.checkOutAt)) : '';
+    // A payment for a stay the desk already has, or for other days, changes nothing about the room now
+    if (details.bookingId || from > today || until <= today) continue;
+    taken.push(String(item.productId || item.id));
+    await Product.updateOne(
+      { _id: item.productId || item.id, $or: [{ roomStatus: { $nin: TAKEN } }, { 'currentBooking.sourceTransactionId': saleId }] },
+      {
+        $set: {
+          roomStatus: details.arrived ? ROOM_STATUSES.OCCUPIED : ROOM_STATUSES.RESERVED,
+          quantity: 0,
+          currentBooking: {
+            guestName: details.guestName,
+            guestPhone: details.guestPhone,
+            checkInAt: new Date(details.checkInAt || Date.now()),
+            checkOutAt: new Date(`${until}T12:00:00.000+01:00`),
+            notes: details.notes,
+            sourceTransactionId: saleId,
+            sourceTransactionStatus: String(sale.status),
+            updatedAt: new Date(),
+          },
         },
-      },
-    });
-  }));
+      }
+    );
+  }
+  await Product.updateMany({ productType: ROOM_PRODUCT_TYPE, _id: { $nin: taken }, 'currentBooking.sourceTransactionId': saleId }, { $set: FREE_ROOM });
 }
 
-export async function releaseRoomsFromTransaction(items = [], transaction = {}) {
-  const roomIds = [...new Set(
-    (Array.isArray(items) ? items : [])
-      .filter((item) => isRoomProduct(item))
-      .map((item) => getRoomProductId(item))
-      .filter(Boolean)
-  )];
+// Sale lines keep fields the model doesn't list (a room's guest and dates), which only show on a plain copy
+const plain = (document) => (typeof document?.toObject === 'function' ? document.toObject() : document);
 
-  if (roomIds.length === 0) return;
-
-  const sourceTransactionId = String(transaction?._id || transaction?.externalId || '').trim();
-  const roomProducts = await Product.find({ _id: { $in: roomIds } })
-    .select('_id currentBooking')
-    .lean();
-
-  await Promise.all(roomProducts.map(async (product) => {
-    const currentSourceId = String(product?.currentBooking?.sourceTransactionId || '').trim();
-    if (sourceTransactionId && currentSourceId && currentSourceId !== sourceTransactionId) {
-      return;
-    }
-
-    await Product.findByIdAndUpdate(product._id, {
-      $set: {
-        productType: ROOM_PRODUCT_TYPE,
-        roomStatus: ROOM_STATUSES.AVAILABLE,
-        quantity: 0,
-        currentBooking: null,
-      },
-    });
-  }));
+/**
+ * Makes the rooms match a sale as it stands now: new, corrected, on credit or refunded. Safe to do
+ * again. otherItems: what the sale had before, so a room taken off it is freed.
+ */
+export async function settleRooms(document, otherItems = [], models = ownStayModels()) {
+  const sale = plain(document);
+  if (!hasRooms(sale.items) && !hasRooms(otherItems.map(plain))) return;
+  await (models ? settleSale(models, sale) : markRoomsHere(sale));
 }
 
-export async function releaseExpiredRoomBookings(now = new Date()) {
-  const currentTime = toDateOrNull(now) || new Date();
-
+/** Frees rooms the day after the guest was due to leave. */
+export async function releaseExpiredRoomBookings() {
+  const models = ownStayModels();
+  if (models) return closeFinishedStays(models);
+  // Stays the desk knows are finished in the cloud, and come back with the products
   const result = await Product.updateMany(
     {
       productType: ROOM_PRODUCT_TYPE,
-      roomStatus: { $in: [ROOM_STATUSES.RESERVED, ROOM_STATUSES.OCCUPIED] },
-      'currentBooking.checkOutAt': { $lte: currentTime },
+      roomStatus: { $in: TAKEN },
+      'currentBooking.checkOutAt': { $lt: new Date(`${getLagosDayKey()}T00:00:00.000+01:00`) },
+      'currentBooking.sourceTransactionId': { $not: new RegExp(`^${STAY_SOURCE_PREFIX}`) },
     },
-    {
-      $set: {
-        roomStatus: ROOM_STATUSES.AVAILABLE,
-        quantity: 0,
-        currentBooking: null,
-      },
-    }
+    { $set: FREE_ROOM }
   );
-
-  return result?.modifiedCount || 0;
+  return result.modifiedCount;
 }

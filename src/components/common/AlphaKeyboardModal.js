@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faBackspace,
@@ -8,9 +8,10 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 
 const KEY_ROWS = [
-  ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"],
-  ["A", "S", "D", "F", "G", "H", "J", "K", "L"],
-  ["Z", "X", "C", "V", "B", "N", "M"],
+  { keys: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"], layout: "grid-cols-10" },
+  { keys: ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"], layout: "grid-cols-10" },
+  { keys: ["A", "S", "D", "F", "G", "H", "J", "K", "L"], layout: "grid-cols-9 px-3 sm:px-8" },
+  { keys: ["Z", "X", "C", "V", "B", "N", "M"], layout: "grid-cols-7 px-8 sm:px-16" },
 ];
 
 export default function AlphaKeyboardModal({
@@ -24,11 +25,30 @@ export default function AlphaKeyboardModal({
   onClose = () => {},
   onSubmit = () => {},
 }) {
-  if (!isOpen) return null;
-
   const append = (next) => onChange(`${value || ""}${next}`);
   const backspace = () => onChange((value || "").slice(0, -1));
   const clear = () => onChange("");
+
+  // A real keyboard types into it too; only the newest handler is used
+  const onKey = useRef(null);
+  onKey.current = (event) => {
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.key.length === 1) append(event.key);
+    else if (event.key === "Backspace") backspace();
+    else if (event.key === "Enter") onSubmit();
+    else if (event.key === "Escape") onClose();
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const listen = (event) => onKey.current(event);
+    window.addEventListener("keydown", listen, true);
+    return () => window.removeEventListener("keydown", listen, true);
+  }, [isOpen]);
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-[80] bg-black/60 flex items-end sm:items-center justify-center p-2 sm:p-4">
@@ -61,9 +81,9 @@ export default function AlphaKeyboardModal({
             {KEY_ROWS.map((row, rowIndex) => (
               <div
                 key={rowIndex}
-                className={`grid gap-2 ${rowIndex === 1 ? "grid-cols-9 px-3 sm:px-8" : rowIndex === 2 ? "grid-cols-7 px-8 sm:px-16" : "grid-cols-10"}`}
+                className={`grid gap-2 ${row.layout}`}
               >
-                {row.map((key) => (
+                {row.keys.map((key) => (
                   <button
                     key={key}
                     onClick={() => append(key)}
@@ -100,7 +120,7 @@ export default function AlphaKeyboardModal({
               onClick={onSubmit}
               className="col-span-12 sm:col-span-2 bg-green-500 hover:bg-green-600 rounded-lg py-3 font-bold text-sm transition active:scale-95 flex items-center justify-center gap-2"
             >
-              <FontAwesomeIcon icon={faSearch} className="w-4 h-4" />
+              {submitLabel === "SEARCH" && <FontAwesomeIcon icon={faSearch} className="w-4 h-4" />}
               <span>{submitLabel}</span>
             </button>
           </div>

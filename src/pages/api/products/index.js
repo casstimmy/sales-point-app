@@ -112,6 +112,11 @@ export default async function handler(req, res) {
       products = products.slice(0, MAX_PRODUCTS);
     }
 
+    // This list is open to anyone who can reach the till, so it never says who is in a room
+    products = products.map(({ currentBooking, ...product }) =>
+      currentBooking ? { ...product, currentBooking: { checkInAt: currentBooking.checkInAt, checkOutAt: currentBooking.checkOutAt } } : product
+    );
+
     return res.status(200).json({
       success: true,
       count: products.length,

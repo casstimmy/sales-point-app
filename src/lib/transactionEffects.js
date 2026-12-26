@@ -1,5 +1,4 @@
-import { ROOM_STATUSES } from '@/src/lib/roomReservations';
-import { markRoomsFromTransaction } from '@/src/lib/roomAvailability';
+import { settleRooms } from '@/src/lib/roomAvailability';
 import { applySaleInventoryOnce, linkTransactionToTill } from '@/src/lib/tillLedger';
 
 /**
@@ -11,7 +10,7 @@ export async function applyCompletedTransactionEffects(transaction, items, isCom
     return { applied: false };
   }
 
-  await markRoomsFromTransaction(items, transaction, ROOM_STATUSES.RESERVED);
+  await settleRooms(transaction);
 
   const applied = await applySaleInventoryOnce(transaction._id, items);
   if (applied) {

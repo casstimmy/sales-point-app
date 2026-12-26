@@ -346,7 +346,8 @@ export default function POSLayout({ children }) {
             </div>
 
             {/* Cart Panel - Takes remaining height. On the bakery till's BAKERY tab this space shows
-                the batch being sent out instead (BakeryBatchScreen renders into it). */}
+                the batch being sent out instead (BakeryBatchScreen renders into it). The HOTEL tab keeps
+                the cart: a room's payment goes into it. */}
             {activeTab === "BAKERY" && isBakeryLocation(location) ? (
               <div id="bakery-side-panel" className="flex min-h-0 flex-1 flex-col border-t border-neutral-100" />
             ) : (

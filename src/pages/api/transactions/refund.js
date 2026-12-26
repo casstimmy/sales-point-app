@@ -10,7 +10,7 @@
 import { mongooseConnect } from '@/src/lib/mongoose';
 import { Transaction } from '@/src/models/Transactions';
 import { sanitizeBody } from '@/src/lib/apiValidation';
-import { releaseRoomsFromTransaction } from '@/src/lib/roomAvailability';
+import { settleRooms } from '@/src/lib/roomAvailability';
 import { requireSessionStaff } from '@/src/lib/staffSession';
 import { restockSaleInventoryOnce, unlinkTransactionFromTill } from '@/src/lib/tillLedger';
 
@@ -92,6 +92,12 @@ export default async function handler(req, res) {
         } catch (stockErr) {
           console.warn('Failed to restock inventory for refund:', stockErr.message);
         }
+
+        try {
+          await settleRooms(refunded);
+        } catch (roomReleaseErr) {
+          console.warn('Failed to release room availability on refund:', roomReleaseErr.message);
+        }
       }
 
       if (previousStatus === 'completed') {
@@ -103,12 +109,6 @@ export default async function handler(req, res) {
           } catch (tillErr) {
             console.warn('Failed to adjust till on refund:', tillErr.message);
           }
-        }
-
-        try {
-          await releaseRoomsFromTransaction(refunded.items || [], refunded);
-        } catch (roomReleaseErr) {
-          console.warn('Failed to release room availability on refund:', roomReleaseErr.message);
         }
       }
 

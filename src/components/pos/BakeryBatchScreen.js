@@ -22,7 +22,6 @@ import {
   faBreadSlice,
   faCheck,
   faClock,
-  faMinus,
   faPlus,
   faRotate,
   faSearch,
@@ -36,6 +35,7 @@ import {
 import { useStaff } from "../../context/StaffContext";
 import { showToast } from "../common/Toast";
 import { showConfirm } from "../common/ConfirmDialog";
+import Stepper from "../common/Stepper";
 
 const RECIPIENTS = {
   staff: { label: "Sales person", icon: faUser, style: "bg-sky-100 text-sky-800" },
@@ -78,56 +78,6 @@ async function api(url, options = {}) {
   return data;
 }
 
-/** − / number / + for touch screens. */
-function Stepper({ value, onChange, max, disabled, label }) {
-  const current = toNumber(value);
-  const set = (next) => {
-    const bounded = Math.max(0, max !== undefined ? Math.min(max, next) : next);
-    onChange(bounded ? String(bounded) : "");
-  };
-  return (
-    <div className="inline-flex items-center gap-1">
-      <button
-        type="button"
-        disabled={disabled || current <= 0}
-        onClick={() => set(current - 1)}
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-gray-300 bg-white text-gray-700 active:scale-95 disabled:opacity-30"
-        aria-label={`Less ${label}`}
-      >
-        <FontAwesomeIcon icon={faMinus} className="h-3.5 w-3.5" />
-      </button>
-      <input
-        type="number"
-        inputMode="decimal"
-        min="0"
-        max={max}
-        step="any"
-        value={value}
-        disabled={disabled}
-        onChange={(event) => {
-          const raw = event.target.value;
-          if (raw === "") return onChange("");
-          const number = Number(raw);
-          if (!Number.isFinite(number) || number < 0) return undefined;
-          return onChange(max !== undefined && number > max ? String(max) : raw);
-        }}
-        placeholder="0"
-        aria-label={label}
-        className="h-10 w-14 rounded-lg border border-gray-300 text-center text-base font-semibold tabular-nums focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-200 disabled:bg-gray-50"
-      />
-      <button
-        type="button"
-        disabled={disabled || (max !== undefined && current >= max)}
-        onClick={() => set(current + 1)}
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-gray-300 bg-white text-gray-700 active:scale-95 disabled:opacity-30"
-        aria-label={`More ${label}`}
-      >
-        <FontAwesomeIcon icon={faPlus} className="h-3.5 w-3.5" />
-      </button>
-    </div>
-  );
-}
-
 function RecipientBadge({ type }) {
   const recipient = RECIPIENTS[type] || RECIPIENTS.driver;
   return (
@@ -158,7 +108,7 @@ function ProductionCard({ production, today, picks, setPick }) {
           <BatchTag>{production.batchNumber}</BatchTag>
           <span className="text-xs text-gray-600">
             <FontAwesomeIcon icon={faClock} className="mr-1 h-3 w-3 text-gray-400" />
-            Baked {dayOf(production.dayKey, today).toLowerCase()} {timeOf(production.createdAt)}
+            Baked {dayOf(production.dayKey, today).replace("Today", "today")} {timeOf(production.createdAt)}
             {production.recordedBy ? ` · ${production.recordedBy}` : ""}
           </span>
         </div>
@@ -170,7 +120,7 @@ function ProductionCard({ production, today, picks, setPick }) {
         <span>Bread</span>
         <span className="text-right">Baked</span>
         <span className="text-right">Left</span>
-        <span className="w-36 text-center">Send</span>
+        <span className="w-44 text-center">Send</span>
       </div>
       <ul className="divide-y divide-gray-100">
         {production.lines.map((line) => {
@@ -196,9 +146,17 @@ function ProductionCard({ production, today, picks, setPick }) {
               <span className="hidden text-right text-sm tabular-nums text-gray-600 sm:block">{qty(line.baked)}</span>
               <span className={`hidden text-right text-sm font-semibold tabular-nums sm:block ${done ? "text-gray-400" : "text-gray-900"}`}>{qty(line.left)}</span>
               {done ? (
-                <span className="w-36 text-center text-xs font-semibold text-gray-400">All gone</span>
+                <span className="w-44 text-center text-xs font-semibold text-gray-400">All gone</span>
               ) : (
-                <Stepper label={`${line.name} from ${production.batchNumber}`} value={picks[key] ?? ""} max={line.left} onChange={(value) => setPick(key, value)} />
+                <Stepper
+                  label={`${line.name} from ${production.batchNumber}`}
+                  title={line.name}
+                  hint={`How many to send? ${qty(line.left)} left`}
+                  value={picks[key] ?? ""}
+                  max={line.left}
+                  decimals={!Number.isInteger(line.left)}
+                  onChange={(value) => setPick(key, value)}
+                />
               )}
             </li>
           );
@@ -313,14 +271,14 @@ function CustomerChooser({ customers, recentCustomers, value, onChange, onCreate
           value={draft.name}
           onChange={(event) => setDraft({ ...draft, name: event.target.value })}
           placeholder="Name"
-          className="h-10 w-full rounded-lg border border-gray-300 px-3 text-sm focus:border-amber-500 focus:outline-none"
+          className="h-10 w-full rounded-lg border border-gray-300 !py-0 px-3 text-sm focus:border-amber-500 focus:outline-none"
         />
         <input
           value={draft.phone}
           onChange={(event) => setDraft({ ...draft, phone: event.target.value })}
           inputMode="tel"
           placeholder="Phone (optional)"
-          className="h-10 w-full rounded-lg border border-gray-300 px-3 text-sm focus:border-amber-500 focus:outline-none"
+          className="h-10 w-full rounded-lg border border-gray-300 !py-0 px-3 text-sm focus:border-amber-500 focus:outline-none"
         />
         <div className="flex justify-end gap-2">
           <button type="button" onClick={() => setAdding(false)} className="rounded-lg px-3 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-100">
@@ -347,7 +305,7 @@ function CustomerChooser({ customers, recentCustomers, value, onChange, onCreate
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Search customers by name or phone"
-          className="h-10 w-full rounded-lg border border-gray-300 pl-9 pr-3 text-sm focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-200"
+          className="h-10 w-full rounded-lg border border-gray-300 !py-0 !pl-9 pr-3 text-sm focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-200"
         />
       </div>
       {matches.length > 0 ? (
@@ -461,7 +419,7 @@ function SendPanel({ data, customers, setCustomers, recipient, setRecipient, lin
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
             placeholder="Notes (optional), e.g. route"
-            className="mt-3 h-10 w-full rounded-lg border border-gray-300 px-3 text-sm focus:border-amber-500 focus:outline-none"
+            className="mt-3 h-10 w-full rounded-lg border border-gray-300 !py-0 px-3 text-sm focus:border-amber-500 focus:outline-none"
           />
         </PanelSection>
       </div>
@@ -593,7 +551,7 @@ function OutBatchCard({ batch, today, canCancel, busy, returning, setReturning, 
                 value={cancelling.reason}
                 onChange={(event) => setCancelling({ ...cancelling, reason: event.target.value })}
                 placeholder="Why? e.g. Sent by mistake"
-                className="h-10 w-full rounded-lg border border-red-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-red-200"
+                className="h-10 w-full rounded-lg border border-red-200 bg-white !py-0 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-red-200"
               />
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setCancelling(null)} className="rounded-lg bg-white px-4 py-2 text-sm font-semibold text-gray-700">
@@ -664,7 +622,7 @@ function OutBatchCard({ batch, today, canCancel, busy, returning, setReturning, 
             <div className="hidden grid-cols-[minmax(0,1fr)_3.5rem_auto_6.5rem] items-center gap-x-3 bg-gray-50 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-400 sm:grid">
               <span>Bread</span>
               <span className="text-right">Out</span>
-              <span className="w-36 text-center">Came back</span>
+              <span className="w-44 text-center">Came back</span>
               <span className="text-right">Sold</span>
             </div>
             <ul className="divide-y divide-gray-100">
@@ -681,7 +639,15 @@ function OutBatchCard({ batch, today, canCancel, busy, returning, setReturning, 
                     </p>
                   </div>
                   <span className="hidden text-right text-sm tabular-nums text-gray-700 sm:block">{qty(item.qtyOut)}</span>
-                  <Stepper label={`${item.name} returned`} value={returning.values[key] ?? ""} max={Number(item.qtyOut || 0)} onChange={(value) => setReturned(key, value)} />
+                  <Stepper
+                    label={`${item.name} returned`}
+                    title={item.name}
+                    hint={`How many came back? ${qty(item.qtyOut)} went out`}
+                    value={returning.values[key] ?? ""}
+                    max={Number(item.qtyOut || 0)}
+                    decimals={!Number.isInteger(Number(item.qtyOut || 0))}
+                    onChange={(value) => setReturned(key, value)}
+                  />
                   <div className="hidden text-right sm:block">
                     <p className="text-sm font-bold tabular-nums text-emerald-700">{qty(sold)}</p>
                     <p className="text-xs tabular-nums text-gray-500">{naira(soldValue)}</p>

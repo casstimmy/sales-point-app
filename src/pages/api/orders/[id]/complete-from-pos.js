@@ -8,8 +8,7 @@ import Till from '@/src/models/Till';
 import Product from '@/src/models/Product';
 import { sanitizeBody } from '@/src/lib/apiValidation';
 import { applySaleInventoryOnce, linkTransactionToTill, normalizeTenderPaymentsForStorage } from '@/src/lib/tillLedger';
-import { markRoomsFromTransaction } from '@/src/lib/roomAvailability';
-import { ROOM_STATUSES } from '@/src/lib/roomReservations';
+import { settleRooms } from '@/src/lib/roomAvailability';
 import { sendOrderDeliveredEmail, sendOrderProcessingEmail } from '@/src/lib/orderStatusEmail';
 
 const ONLINE_TENDER_NAME = 'ONLINE';
@@ -395,7 +394,7 @@ export default async function handler(req, res) {
     }
 
     try {
-      await markRoomsFromTransaction(mappedItems, transaction, ROOM_STATUSES.RESERVED);
+      await settleRooms(transaction);
     } catch (error) {
       console.warn('Failed to update room occupancy for online POS order:', error.message);
     }

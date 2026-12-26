@@ -1,3 +1,5 @@
+import { getRoomReservationDateRange, isRoomProduct } from './roomReservations';
+
 const DEFAULT_COMPANY_NAME = 'Store';
 const DEFAULT_RECEIPT_MESSAGE = '';
 const DEFAULT_QR_DESCRIPTION = '';
@@ -69,6 +71,13 @@ const getItemUnitPrice = (item) => {
     return toNumber(item?.price || item?.unitPrice || item?.salePriceIncTax);
   }
   return getLineTotal(item) / quantity;
+};
+
+/** A room's name with the nights it was paid for, so the guest has the dates on their receipt. */
+const getItemName = (item) => {
+  const name = cleanString(item?.name || item?.productName || item?.description || 'Item');
+  const dates = isRoomProduct(item) ? getRoomReservationDateRange(item) : '';
+  return dates ? `${name}, ${dates}` : name;
 };
 
 const getAdjustmentAmount = (transaction, keys = []) => {
@@ -166,7 +175,7 @@ export function buildReceiptViewModel(transaction = {}, settings = {}) {
     const lineTotal = getLineTotal(item);
 
     return {
-      name: cleanString(item?.name || item?.productName || item?.description || 'Item'),
+      name: getItemName(item),
       quantity,
       unitPrice,
       lineTotal,

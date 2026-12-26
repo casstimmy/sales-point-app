@@ -35,13 +35,15 @@ import { getLocalCategories, getLocalProductsByCategory, syncCategories, syncPro
 import { initOfflineSync, getOnlineStatus, getImageUrl, shouldShowPlaceholder, syncPendingTransactions, syncPendingTillCloses } from '../../lib/offlineSync';
 import { cleanupOldTransactions } from '../../lib/indexedDBCleanup';
 import AlphaKeyboardModal from '../common/AlphaKeyboardModal';
+import { showToast } from '../common/Toast';
 import RoomReservationModal from './RoomReservationModal';
+import { whyRoomIsTaken } from '../../lib/hotelDeskClient';
 import {
   ROOM_STATUSES,
-  getRoomReservationDetails,
   getRoomStatusLabel,
   isRoomProduct,
   isRoomUnavailable,
+  toReservationDetails,
 } from '../../lib/roomReservations';
 
 // Color mapping for categories
@@ -185,7 +187,7 @@ const DEFAULT_CATEGORIES = [
   { _id: '5', name: 'Wine' },
 ];
 
-export default function MenuScreen() {
+export default function MenuScreen({ onOpenHotel }) {
   const [categories, setCategories] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [products, setProducts] = useState([]);
@@ -224,7 +226,13 @@ export default function MenuScreen() {
   const handleProductSelect = useCallback((product) => {
     if (isRoomProduct(product)) {
       if (isRoomUnavailable(product)) {
-        setError(`${product.name || 'Room'} is ${getRoomStatusLabel(product.roomStatus).toLowerCase()} and cannot be booked.`);
+        const taken = `${product.name || 'This room'} is ${getRoomStatusLabel(product.roomStatus).toLowerCase()}.`;
+        if (onOpenHotel) {
+          showToast(`${taken} Tap it here to take a payment or check the guest out.`, 'info', 5000);
+          onOpenHotel();
+        } else {
+          setError(taken);
+        }
         return;
       }
       setError(null);
@@ -233,15 +241,17 @@ export default function MenuScreen() {
     }
 
     addItem(buildCartPayload(product));
-  }, [addItem, buildCartPayload]);
+  }, [addItem, buildCartPayload, onOpenHotel]);
 
-  const handleRoomBookingConfirm = useCallback((reservationDetails) => {
+  const handleRoomBookingConfirm = useCallback(async (booking) => {
     if (!roomToBook) return;
 
+    const reason = await whyRoomIsTaken({ roomId: roomToBook._id || roomToBook.id, from: booking.checkIn, to: booking.checkOut });
+    if (reason) throw new Error(reason);
     addItem(buildCartPayload(roomToBook, {
       productType: 'room',
-      roomStatus: ROOM_STATUSES.RESERVED,
-      reservationDetails,
+      roomStatus: booking.arrived ? ROOM_STATUSES.OCCUPIED : ROOM_STATUSES.RESERVED,
+      reservationDetails: toReservationDetails(booking),
     }));
     setError(null);
     setRoomToBook(null);
@@ -710,9 +720,12 @@ export default function MenuScreen() {
               p.category === categoryId ||
               p.categoryId === categoryId
             );
-            setProducts(categoryFiltered);
-            setLoadingProducts(false);
-            return;
+            // The cache only has the categories opened so far: ask the server for the others
+            if (categoryFiltered.length > 0 || !isOnline) {
+              setProducts(categoryFiltered);
+              setLoadingProducts(false);
+              return;
+            }
           }
         }
 
@@ -1108,8 +1121,8 @@ export default function MenuScreen() {
                     <button
                       key={productKey}
                       onClick={() => handleProductSelect(product)}
-                      disabled={roomUnavailable}
-                      className={`relative bg-white rounded-lg border-2 border-green-200 hover:border-green-400 hover:shadow-lg transition-all shadow-sm touch-manipulation overflow-hidden active:scale-[0.98] ${roomUnavailable ? 'opacity-70 cursor-not-allowed' : ''}`}
+                      disabled={roomUnavailable && !onOpenHotel}
+                      className={`relative bg-white rounded-lg border-2 border-green-200 hover:border-green-400 hover:shadow-lg transition-all shadow-sm touch-manipulation overflow-hidden active:scale-[0.98] ${roomUnavailable && !onOpenHotel ? 'opacity-70 cursor-not-allowed' : ''}`}
                     >
                       {/* Top Row: Image + Details Side by Side */}
                       <div className="flex h-14 sm:h-16">
@@ -1231,8 +1244,8 @@ export default function MenuScreen() {
                   <button
                     key={productKey}
                     onClick={() => handleProductSelect(product)}
-                    disabled={roomUnavailable}
-                    className={`relative bg-white rounded border border-gray-200 hover:border-cyan-400 hover:shadow-md transition-all shadow-sm touch-manipulation overflow-hidden active:scale-[0.98] w-full ${roomUnavailable ? 'opacity-70 cursor-not-allowed' : ''}`}
+                    disabled={roomUnavailable && !onOpenHotel}
+                    className={`relative bg-white rounded border border-gray-200 hover:border-cyan-400 hover:shadow-md transition-all shadow-sm touch-manipulation overflow-hidden active:scale-[0.98] w-full ${roomUnavailable && !onOpenHotel ? 'opacity-70 cursor-not-allowed' : ''}`}
                   >
                     {/* Top Row: Image + Details Side by Side */}
                     <div className="flex h-14 sm:h-16">
@@ -1338,7 +1351,6 @@ export default function MenuScreen() {
       />
       <RoomReservationModal
         product={roomToBook}
-        initialReservation={roomToBook ? getRoomReservationDetails(roomToBook) : null}
         onClose={() => setRoomToBook(null)}
         onConfirm={handleRoomBookingConfirm}
       />
