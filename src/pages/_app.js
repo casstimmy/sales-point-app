@@ -1,3 +1,7 @@
+// Font Awesome's styles come with ours, before them: the ones it adds by itself are dropped when the
+// page changes, and icons without a size of their own then grow
+import { config } from "@fortawesome/fontawesome-svg-core";
+import "@fortawesome/fontawesome-svg-core/styles.css";
 import "../styles/globals.css";
 import Head from "next/head";
 import { useEffect } from "react";
@@ -12,6 +16,8 @@ import { refreshOfflineCredentials } from "@/src/lib/offlinePin";
 
 // How often a till that stays online re-downloads the staff passcode list.
 const OFFLINE_CREDENTIALS_REFRESH_MS = 30 * 60 * 1000;
+
+config.autoAddCss = false;
 
 export default function App({ Component, pageProps }) {
   // Register service worker for offline support
@@ -53,6 +59,9 @@ export default function App({ Component, pageProps }) {
       if (document?.documentElement) {
         document.documentElement.style.setProperty('--content-scale', String(scale));
         document.documentElement.style.fontSize = `${scale * 16}px`;
+        // Text sizes are in pixels, so they have a scale of their own (tailwind.config.js)
+        const textScale = Math.min(150, Math.max(80, Number(settings?.system?.textScale) || 100)) / 100;
+        document.documentElement.style.setProperty('--text-scale', String(textScale));
       }
     };
 
@@ -75,6 +84,7 @@ export default function App({ Component, pageProps }) {
       window.removeEventListener("uiSettings:updated", handleUiSettingsUpdate);
       if (document?.documentElement) {
         document.documentElement.style.removeProperty('--content-scale');
+        document.documentElement.style.removeProperty('--text-scale');
         document.documentElement.style.fontSize = '';
       }
     };

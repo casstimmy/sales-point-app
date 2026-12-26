@@ -43,6 +43,7 @@ export function getRoomReservationDetails(entity = {}) {
     checkInAt: toIsoString(source.checkInAt || source.checkInDate),
     checkOutAt: toIsoString(source.checkOutAt || source.checkOutDate),
     notes: asTrimmedString(source.notes),
+    adults: Math.max(1, Math.round(Number(source.adults) || 1)),
     // The stay this pays for, when it is already on the hotel desk
     bookingId: asTrimmedString(source.bookingId),
     // The guest is taking the room now, not coming later
@@ -51,13 +52,14 @@ export function getRoomReservationDetails(entity = {}) {
 }
 
 /** The guest and dates a room carries in the cart, from date keys (YYYY-MM-DD). */
-export function toReservationDetails({ guestName, phone, checkIn, checkOut, notes, bookingId, arrived }) {
+export function toReservationDetails({ guestName, phone, checkIn, checkOut, notes, adults, bookingId, arrived }) {
   return {
     guestName,
     guestPhone: phone || "",
     checkInAt: new Date(`${checkIn}T00:00:00.000Z`).toISOString(),
     checkOutAt: new Date(`${checkOut}T00:00:00.000Z`).toISOString(),
     notes: notes || "",
+    adults: adults || 1,
     bookingId: bookingId || "",
     arrived: Boolean(arrived),
   };

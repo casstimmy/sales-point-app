@@ -23,12 +23,16 @@ export const defaultUiSettings = {
   },
   cartPanelButtons: {
     print: true,
-    pettyCash: true,
     adjust: true,
     delete: true,
     hold: true,
     pay: true,
   },
+  // How MENU's cards and the cart's lines look. size, text and buttons are percentages of the standard
+  // look, gap is in pixels, and perRow 0 means as many as fit. See lib/cardLook.js.
+  categoryCards: { perRow: 0, size: 100, text: 100, gap: 12, pictures: true },
+  productCards: { perRow: 0, size: 100, text: 100, gap: 8, pictures: true, stock: true },
+  cartLines: { size: 100, text: 100, gap: 0, buttons: 100 },
   layout: {
     sidebarWidth: 'standard', // compact | standard | wide
     cartPanelWidth: 'standard', // compact | standard | wide
@@ -51,6 +55,7 @@ export const defaultUiSettings = {
   },
   system: {
     contentScale: 100, // percentage (60 - 150) — scales content for screens where resolution can't be adjusted
+    textScale: 100, // percentage (80 - 150) — scales the writing on every screen
     showPrintPreview: true, // show/hide the branded print preview modal (false = print silently)
     autoRefreshProducts: true, // auto-refresh product quantities after each sale when online
     directorMemoAccount: {
@@ -119,4 +124,3 @@ export const saveUiSettings = (settings) => {
   return merged;
 };
 
-export const resetUiSettings = () => saveUiSettings(defaultUiSettings);

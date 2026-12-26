@@ -327,6 +327,81 @@ button {
   }
 }
 
+/* Sizes from System Settings. lib/cardLook.js works out the numbers (--cols-*, --gap, --size, --text,
+   --buttons), which are set on MENU's grids and on the cart. */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols-0), minmax(0, 1fr));
+  gap: calc(var(--gap) * 0.6);
+}
+
+@media (min-width: 640px) {
+  .card-grid {
+    grid-template-columns: repeat(var(--cols-1), minmax(0, 1fr));
+    gap: var(--gap);
+  }
+}
+
+@media (min-width: 768px) {
+  .card-grid {
+    grid-template-columns: repeat(var(--cols-2), minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1024px) {
+  .card-grid {
+    grid-template-columns: repeat(var(--cols-3), minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .card-grid {
+    grid-template-columns: repeat(var(--cols-4), minmax(0, 1fr));
+  }
+}
+
+.cart-look {
+  --size: var(--cart-size);
+  --text: var(--cart-text);
+  --buttons: var(--cart-buttons);
+}
+
+/* The cart has half of a phone's screen: any bigger and PAY or the lines would not fit */
+@media (max-width: 639px) {
+  .cart-look {
+    --size: min(var(--cart-size), 1);
+    --text: min(var(--cart-text), 1);
+    --buttons: min(var(--cart-buttons), 1);
+  }
+}
+
+@layer utilities {
+  .scaled-2xs {
+    font-size: calc(11px * var(--text-scale, 1) * var(--text, 1));
+  }
+  .scaled-xs {
+    font-size: calc(12px * var(--text-scale, 1) * var(--text, 1));
+  }
+  .scaled-sm {
+    font-size: calc(14px * var(--text-scale, 1) * var(--text, 1));
+  }
+  .scaled-base {
+    font-size: calc(16px * var(--text-scale, 1) * var(--text, 1));
+  }
+  .scaled-lg {
+    font-size: calc(18px * var(--text-scale, 1) * var(--text, 1));
+  }
+  .scaled-2xl {
+    font-size: calc(24px * var(--text-scale, 1) * var(--text, 1));
+  }
+  .scaled-button-xs {
+    font-size: calc(12px * var(--text-scale, 1) * var(--buttons, 1));
+  }
+  .scaled-button-sm {
+    font-size: calc(14px * var(--text-scale, 1) * var(--buttons, 1));
+  }
+}
+
 .rounded-md {
   border-radius: var(--radius-md) !important;
 }

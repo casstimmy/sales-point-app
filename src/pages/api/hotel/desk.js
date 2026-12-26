@@ -1,9 +1,9 @@
 /**
- * The Hotel's front desk (HOTEL tab, Hotel till only).
+ * The Hotel's front desk (the Rooms category on MENU and the RESERVATIONS tab, Hotel till only).
  *
  * GET  /api/hotel/desk?locationId=...
  *   The rooms with who is in each, what they owe and who is next; guests arriving today; website
- *   requests; later reservations; and table reservations.
+ *   requests; and later reservations.
  * GET  /api/hotel/desk?check=<roomId>&from=YYYY-MM-DD&to=YYYY-MM-DD&except=<stayId>
  *   { reason } why the room can't be had for those nights, or "".
  *
@@ -14,15 +14,14 @@
  *   change-dates   stayId or roomId, checkIn, checkOut
  *   move           stayId or fromRoomId, roomId
  *   check-out      stayId or roomId; leaveUnpaid and reason for a manager
- *   answer         kind "stay" (stayId, roomId) or "table" (tableId), status
- *   reserve-table  guestName, phone, date, time, partySize, area, notes
+ *   answer         stayId, status "confirmed" (roomId to choose the room) or "cancelled"
  *   stay           stayId or roomId: the stay as it is now, before taking a payment
  */
 import { mongooseConnect } from "@/src/lib/mongoose";
 import { sanitizeBody } from "@/src/lib/apiValidation";
 import { getHotelModels } from "@/src/lib/hotelModels";
 import { HotelError, checkRoom, doAtDesk, getHotelLocation, loadBoard } from "@/src/lib/hotelDesk";
-import { sendReservationEmail } from "@/src/lib/hotelEmail";
+import { sendStayEmail } from "@/src/lib/hotelEmail";
 import { requireSessionStaff } from "@/src/lib/staffSession";
 
 const EMAIL_NOTES = {
@@ -53,9 +52,9 @@ export default async function handler(req, res) {
     }
     if (req.method === "GET") return res.status(200).json({ success: true, isManager: staff.isManager, ...(await loadBoard(models)) });
 
-    const { message, email, stay, stayId } = await doAtDesk(models, body.action, body, staff);
+    const { message, tellGuest, stay, stayId } = await doAtDesk(models, body.action, body, staff);
     models.afterChange?.();
-    const emailNote = email?.reservation.email ? EMAIL_NOTES[await sendReservationEmail(email, models)] : "";
+    const emailNote = tellGuest?.email ? EMAIL_NOTES[await sendStayEmail(tellGuest, models)] : "";
     return res.status(200).json({
       success: true,
       message: `${message}${emailNote}`,
@@ -66,6 +65,6 @@ export default async function handler(req, res) {
   } catch (error) {
     if (error instanceof HotelError) return res.status(error.status).json({ success: false, message: error.message, ...error.details });
     console.error("Hotel desk error:", error);
-    return res.status(500).json({ success: false, message: "The hotel desk isn't answering. Please try again." });
+    return res.status(500).json({ success: false, message: "Something went wrong with the hotel's records. Please try again." });
   }
 }

@@ -14,6 +14,7 @@ import TopBar from "../pos/TopBar";
 import TabNavigation from "../pos/TabNavigation";
 import Sidebar from "../pos/Sidebar";
 import CartPanel from "../pos/CartPanel";
+import { HotelDeskProvider } from "../pos/HotelDesk";
 import { CartProvider } from "../../context/CartContext";
 import { useErrorHandler } from "../../hooks/useErrorHandler";
 import { saveUiSettings } from "@/src/lib/uiSettings";
@@ -195,6 +196,16 @@ export default function POSLayout({ children }) {
     setSidebarOpen(!sidebarOpen);
   };
 
+  // The tabs are all on the main page. Settings and the like are pages of their own, with the cart and
+  // the tabs still beside them, so choosing a tab or pressing PAY there has to leave them first.
+  const onMainPage = router.pathname === "/";
+  const goToTab = (tab) => {
+    setActiveTab(tab);
+    if (!onMainPage) router.push("/");
+  };
+  const showMenu = () => goToTab("MENU");
+  const shownTab = onMainPage ? activeTab : "";
+
   const canAccessSidebar = hasPosPermission(staff, "sidebarAccess");
 
   const densityClass = {
@@ -295,6 +306,7 @@ export default function POSLayout({ children }) {
 
   return (
     <CartProvider>
+      <HotelDeskProvider onShowMenu={showMenu}>
       <div className={`flex h-screen bg-neutral-50 flex-col md:flex-row ${densityClass} pos-mobile-scale`}>
         {/* Left Sidebar - Overlay Mode (senior staff only) */}
         {canAccessSidebar && (
@@ -342,37 +354,37 @@ export default function POSLayout({ children }) {
           <div className={`hidden lg:flex ${cartPanelWidthClass} bg-white flex-col border-l border-neutral-200 overflow-hidden`}>
             {/* Tab Navigation - Screen Switching */}
             <div className="px-3 py-3 flex-shrink-0">
-              <TabNavigation activeTab={activeTab} onTabChange={setActiveTab} />
+              <TabNavigation activeTab={shownTab} onTabChange={goToTab} />
             </div>
 
             {/* Cart Panel - Takes remaining height. On the bakery till's BAKERY tab this space shows
-                the batch being sent out instead (BakeryBatchScreen renders into it). The HOTEL tab keeps
-                the cart: a room's payment goes into it. */}
-            {activeTab === "BAKERY" && isBakeryLocation(location) ? (
+                the batch being sent out instead (BakeryBatchScreen renders into it). */}
+            {shownTab === "BAKERY" && isBakeryLocation(location) ? (
               <div id="bakery-side-panel" className="flex min-h-0 flex-1 flex-col border-t border-neutral-100" />
             ) : (
               <div className="flex-1 overflow-y-auto">
-                <CartPanel />
+                <CartPanel onPay={showMenu} />
               </div>
             )}
           </div>
         </div>
 
-        {/* Mobile: TabNavigation + Cart Panel (Bottom Sheet - Hidden on desktop) */}
-        <div className="lg:hidden border-t border-neutral-200 bg-white flex flex-col">
+        {/* Phone: TabNavigation + Cart Panel below the content. Tablet: beside it. Hidden on desktop. */}
+        <div className="lg:hidden border-t border-neutral-200 bg-white flex flex-col md:w-[45%] md:shrink-0">
           {/* Tab Navigation */}
           <div className="px-4 py-2 flex-shrink-0 border-b border-neutral-200">
-            <TabNavigation activeTab={activeTab} onTabChange={setActiveTab} />
+            <TabNavigation activeTab={shownTab} onTabChange={goToTab} />
           </div>
           
           {/* Cart Panel - Only show on MENU tab to give ORDERS/CUSTOMERS full space */}
-          {activeTab === 'MENU' && (
-            <div className="max-h-[50vh] min-h-[30vh] overflow-y-auto flex-1">
-              <CartPanel />
+          {shownTab === 'MENU' && (
+            <div className="max-h-[50vh] min-h-[30vh] overflow-y-auto flex-1 md:max-h-none">
+              <CartPanel onPay={showMenu} />
             </div>
           )}
         </div>
       </div>
+      </HotelDeskProvider>
     </CartProvider>
   );
 }

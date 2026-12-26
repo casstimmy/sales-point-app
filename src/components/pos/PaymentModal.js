@@ -358,7 +358,7 @@ export default function PaymentModal({ total, onConfirm, onCancel, inline = fals
         {/* Header */}
         <div className="bg-gradient-to-r from-cyan-600 to-cyan-700 text-white px-3 py-2 sm:px-4 sm:py-3 flex justify-between items-center flex-shrink-0">
           <div>
-            <h2 className="text-base sm:text-lg font-bold">Complete Payment</h2>
+            <h2 className="text-base sm:text-lg font-bold text-white">Complete Payment</h2>
             <p className="text-cyan-100 text-[11px] sm:text-xs">Select payment method and enter amount</p>
           </div>
           {onCancel && (

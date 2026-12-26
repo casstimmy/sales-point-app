@@ -10,10 +10,10 @@ import { mongooseConnect } from "@/src/lib/mongoose";
 import Product from "@/src/models/Product";
 import Store from "@/src/models/Store";
 import { Transaction } from "@/src/models/Transactions";
-import { HotelBooking, HotelTableReservation } from "@/src/models/Hotel";
+import { HotelBooking } from "@/src/models/Hotel";
 
 /** The models when this till's own database keeps the stays, which it does here. */
-export const ownStayModels = () => ({ connection: mongoose.connection, Product, Store, Transaction, HotelBooking, HotelTableReservation });
+export const ownStayModels = () => ({ connection: mongoose.connection, Product, Store, Transaction, HotelBooking });
 
 /** For the desk's routes. Null after sending an error response when the database can't be used. */
 // eslint-disable-next-line no-unused-vars

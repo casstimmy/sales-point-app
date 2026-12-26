@@ -4,12 +4,12 @@ import { getPendingTransactions } from "./offlineSync";
 const offline = () => typeof navigator !== "undefined" && !navigator.onLine;
 
 async function call(url, options) {
-  if (offline()) throw new Error("You're offline. The hotel desk needs internet.");
+  if (offline()) throw new Error("You're offline. Guests and reservations need internet.");
   let response;
   try {
     response = await fetch(url, { ...options, headers: { "Content-Type": "application/json" } });
   } catch {
-    throw new Error("The hotel desk isn't answering. Check the internet connection.");
+    throw new Error("Guests and reservations can't be reached. Check the internet connection.");
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.success === false) {

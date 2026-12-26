@@ -212,15 +212,16 @@ module.exports = {
         24: '6rem',
       },
       
+      // --text-scale is the "Text size" in System Settings, set in pages/_app.js
       fontSize: {
-        xs: '12px',
-        sm: '14px',
-        base: '16px',
-        lg: '18px',
-        xl: '20px',
-        '2xl': '24px',
-        '3xl': '30px',
-        '4xl': '36px',
+        xs: 'calc(12px * var(--text-scale, 1))',
+        sm: 'calc(14px * var(--text-scale, 1))',
+        base: 'calc(16px * var(--text-scale, 1))',
+        lg: 'calc(18px * var(--text-scale, 1))',
+        xl: 'calc(20px * var(--text-scale, 1))',
+        '2xl': 'calc(24px * var(--text-scale, 1))',
+        '3xl': 'calc(30px * var(--text-scale, 1))',
+        '4xl': 'calc(36px * var(--text-scale, 1))',
       },
       
       fontWeight: {

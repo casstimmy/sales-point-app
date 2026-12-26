@@ -1,6 +1,6 @@
 /**
- * The Hotel's front desk on the till: the rooms board, and checking guests in and out, reserving,
- * changing dates, answering website requests and table reservations. Used by /api/hotel/desk.
+ * The Hotel's front desk on the till: who is in each room, and checking guests in and out, reserving,
+ * changing dates and answering website requests. Used by /api/hotel/desk.
  *
  * Money is taken only by selling the room on MENU ("Take payment" puts the unpaid nights in the
  * cart); src/lib/hotelStays.js then puts that sale on the stay.
@@ -107,19 +107,6 @@ const describeStay = (stay, roomPrice) => ({
   ...stayMoney(stay, roomPrice),
 });
 
-const describeTable = (table) => ({
-  _id: String(table._id),
-  guestName: table.guestName,
-  phone: table.phone,
-  hasEmail: Boolean(table.email),
-  date: stayKey(table.reservationDate),
-  time: table.reservationTime,
-  partySize: table.partySize,
-  area: table.areaPreference || "",
-  occasion: table.occasion || "",
-  notes: table.specialRequests || "",
-  status: table.status,
-});
 
 /** A stay's room: the one it is linked to, else (older website bookings) the one with its name. */
 const isFor = (stay, room) =>
@@ -135,18 +122,10 @@ const findRooms = ({ Product }) =>
 export async function loadBoard(models) {
   await closeFinishedStays(models);
   const today = getLagosDayKey();
-  const [rooms, foundStays, tables, unsent] = await Promise.all([
+  const [rooms, foundStays, unsent] = await Promise.all([
     findRooms(models),
     models.HotelBooking.find({ status: { $in: ["requested", "confirmed"] }, checkOutDate: { $gte: stayDate(shiftDay(today, -PAST_DAYS_SHOWN)) } })
       .sort({ checkInDate: 1, createdAt: 1 })
-      .lean(),
-    models.HotelTableReservation.find({
-      $or: [
-        { status: { $in: ["requested", "confirmed"] }, reservationDate: { $gte: stayDate(shiftDay(today, -1)) } },
-        { status: "completed", reservationDate: stayDate(today) },
-      ],
-    })
-      .sort({ reservationDate: 1, reservationTime: 1 })
       .lean(),
     unsentPayments(models),
   ]);
@@ -159,13 +138,16 @@ export async function loadBoard(models) {
     for (const stay of await models.HotelBooking.find({ _id: { $in: missing } }).lean()) byId.set(String(stay._id), withUnsent(stay, unsent));
   }
 
-  const inRoom = new Set();
+  const isDue = (stay) => stay.status === "confirmed" && !stay.arrivedAt && stayKey(stay.checkInDate) <= today && stayKey(stay.checkOutDate) > today;
+  const inside = new Set();
   const board = rooms.map((room) => {
     const taken = ["reserved", "occupied"].includes(room.roomStatus);
-    const booking = taken ? room.currentBooking || {} : null;
-    const stay = byId.get(stayIdOf(room));
-    if (stay) inRoom.add(String(stay._id));
-    const checkOut = stay ? stayKey(stay.checkOutDate) : lagosKey(booking?.checkOutAt);
+    const booking = (taken && room.currentBooking) || {};
+    // A room booked from today is that guest's, though it isn't marked until somebody sells or fills it
+    const stay = taken ? byId.get(stayIdOf(room)) : stays.find((entry) => isDue(entry) && isFor(entry, room));
+    const status = taken ? room.roomStatus : stay ? "reserved" : "available";
+    if (stay && status === "occupied") inside.add(String(stay._id));
+    const checkOut = stay ? stayKey(stay.checkOutDate) : lagosKey(booking.checkOutAt);
     const next = stays.find((entry) => entry !== stay && entry.status === "confirmed" && stayKey(entry.checkOutDate) > today && isFor(entry, room));
     return {
       _id: String(room._id),
@@ -173,18 +155,19 @@ export async function loadBoard(models) {
       category: room.category || "",
       price: toMoney(room.salePriceIncTax),
       image: room.images?.[0]?.thumb || room.images?.[0]?.full || "",
-      status: taken ? room.roomStatus : "available",
-      overdue: Boolean(taken && booking.checkOutAt && new Date(booking.checkOutAt) <= new Date()),
-      leavingToday: Boolean(taken && checkOut === today),
-      guest: taken
-        ? {
-            name: stay?.guestName || booking.guestName || "",
-            phone: stay?.phone || booking.guestPhone || "",
-            checkIn: stay ? stayKey(stay.checkInDate) : lagosKey(booking.checkInAt),
-            checkOut,
-            notes: stay?.specialRequests || booking.notes || "",
-          }
-        : null,
+      status,
+      overdue: Boolean(booking.checkOutAt && new Date(booking.checkOutAt) <= new Date()),
+      leavingToday: status !== "available" && checkOut === today,
+      guest:
+        status === "available"
+          ? null
+          : {
+              name: stay?.guestName || booking.guestName || "",
+              phone: stay?.phone || booking.guestPhone || "",
+              checkIn: stay ? stayKey(stay.checkInDate) : lagosKey(booking.checkInAt),
+              checkOut,
+              notes: stay?.specialRequests || booking.notes || "",
+            },
       // Rooms taken before stays had a record: the till sale's number means it was paid
       stay: stay ? describeStay(stay, room.salePriceIncTax) : null,
       paidBefore: Boolean(taken && !stay && booking.sourceTransactionId),
@@ -193,7 +176,7 @@ export async function loadBoard(models) {
   });
 
   const priceOf = (stay) => rooms.find((room) => isFor(stay, room))?.salePriceIncTax || 0;
-  const waiting = stays.filter((stay) => !inRoom.has(String(stay._id))).map((stay) => describeStay(stay, priceOf(stay)));
+  const waiting = stays.filter((stay) => !inside.has(String(stay._id))).map((stay) => describeStay(stay, priceOf(stay)));
   return {
     today,
     rooms: board,
@@ -202,7 +185,6 @@ export async function loadBoard(models) {
     upcoming: waiting.filter((stay) => stay.status === "confirmed" && stay.checkIn > today),
     // Confirmed, but the dates went by without anyone being checked in
     missed: waiting.filter((stay) => stay.status === "confirmed" && stay.checkOut <= today),
-    tables: tables.map(describeTable),
   };
 }
 
@@ -492,25 +474,12 @@ async function checkOut(models, body, session, staff) {
     session
   );
   await freeRoomsOf(models, stay, session);
-  return { message: `${stay.guestName} is checked out. ${room?.name || "The room"} is free.`, email: { kind: "stay", reservation: saved } };
+  return { message: `${stay.guestName} is checked out. ${room?.name || "The room"} is free.`, tellGuest: saved };
 }
 
-/** Confirms or turns down a reservation, or closes a table's. */
+/** Confirms or turns down a reservation. */
 async function answer(models, body, session) {
   const { status } = body;
-  if (body.kind === "table") {
-    if (!["confirmed", "cancelled", "completed"].includes(status)) refuse("Unknown answer.", 400);
-    const allowed = { confirmed: ["requested"], cancelled: ["requested", "confirmed"], completed: ["confirmed"] }[status];
-    const table = await models.HotelTableReservation.findOneAndUpdate(
-      { _id: toObjectId(body.tableId), status: { $in: allowed } },
-      { $set: { status, cancelledAt: status === "cancelled" ? new Date() : null } },
-      { new: true, session }
-    ).lean();
-    if (!table) refuse("That reservation has just been changed. Refresh and try again.");
-    const done = { confirmed: "is confirmed", cancelled: "is cancelled", completed: "is seated" }[status];
-    return { message: `${table.guestName}'s table ${done}.`, email: status === "completed" ? null : { kind: "table", reservation: table } };
-  }
-
   if (!["confirmed", "cancelled"].includes(status)) refuse("Unknown answer.", 400);
   const stay = toObjectId(body.stayId) ? await models.HotelBooking.findById(toObjectId(body.stayId)).session(session).lean() : null;
   if (!stay || !["requested", "confirmed"].includes(stay.status) || stay.status === status) refuse("That reservation has just been changed. Refresh and try again.");
@@ -521,7 +490,7 @@ async function answer(models, body, session) {
     if (isInside(stay, held)) refuse(`${stay.guestName} is in the room. Check them out instead.`);
     await freeRoomsOf(models, stay, session);
     const saved = await saveStay(models, stay, { status, cancelledAt: new Date() }, session);
-    return { message: `${stay.guestName}'s reservation is cancelled.`, email: { kind: "stay", reservation: saved } };
+    return { message: `${stay.guestName}'s reservation is cancelled.`, tellGuest: saved };
   }
 
   const today = getLagosDayKey();
@@ -539,21 +508,7 @@ async function answer(models, body, session) {
     session
   );
   if (room && checkIn <= today) await takeRoom(models, saved, "reserved", session);
-  return { message: `${stay.guestName}'s stay is confirmed${room ? ` in ${room.name}` : ". Choose a room when they arrive"}.`, email: { kind: "stay", reservation: saved } };
-}
-
-async function reserveTable(models, body, session) {
-  const { guestName, phone, email, specialRequests } = guestFrom(body);
-  if (!phone) refuse("Enter a phone number, so the guest can be reached.", 400);
-  if (!isDayKey(body.date) || body.date < getLagosDayKey()) refuse("Choose a date from today on.", 400);
-  if (!/^\d{2}:\d{2}$/.test(String(body.time || ""))) refuse("Choose a time.", 400);
-  const partySize = whole(body.partySize, 0, 500);
-  if (partySize < 1) refuse("Enter how many people are coming.", 400);
-  await models.HotelTableReservation.create(
-    [{ guestName, phone, email, specialRequests, reservationDate: stayDate(body.date), reservationTime: body.time, partySize, areaPreference: text(body.area), status: "confirmed" }],
-    { session }
-  );
-  return { message: `Table for ${partySize} booked for ${guestName}, ${day(body.date)} at ${body.time}.` };
+  return { message: `${stay.guestName}'s stay is confirmed${room ? ` in ${room.name}` : ". Choose a room when they arrive"}.`, tellGuest: saved };
 }
 
 /** Fresh figures for a stay about to be paid for, giving it a record when it has none yet. */
@@ -572,7 +527,6 @@ const ACTIONS = {
   move: moveRoom,
   "check-out": checkOut,
   answer,
-  "reserve-table": reserveTable,
   stay: readStay,
 };
 

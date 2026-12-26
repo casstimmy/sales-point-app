@@ -157,6 +157,7 @@ async function settleLine(models, item, sale, session) {
     guestName: details.guestName || String(sale.customerName || "").trim() || "Guest",
     phone: details.guestPhone,
     specialRequests: details.notes,
+    adults: details.adults,
     checkInDate: stayDate(checkIn),
     checkOutDate: stayDate(checkOut),
     nights,

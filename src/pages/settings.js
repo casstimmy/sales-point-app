@@ -1,12 +1,13 @@
 /**
  * Settings Page
  *
- * Configure sidebar visibility, till controls, layout sizing, and system scale.
+ * Sizes and gaps of MENU and the cart, sidebar, till controls, payment, printing and the login page.
+ * The screen around the page shows the choices as they are made; Save keeps them, for every till.
  */
 
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -26,24 +27,18 @@ import {
   faUserClock,
   faEye,
   faSync,
+  faTableCellsLarge,
 } from '@fortawesome/free-solid-svg-icons';
 import {
   getUiSettings,
   saveUiSettings,
-  resetUiSettings,
   defaultUiSettings,
   DIRECTOR_MEMO_ACCOUNT_OPTIONS,
 } from '@/src/lib/uiSettings';
 import { useStaff } from '@/src/context/StaffContext';
-import { hasPosPermission } from '@/src/lib/posPermissions';
+import SizeSettings, { SizeControl } from '@/src/components/pos/SizeSettings';
 import { showConfirm } from '@/src/components/common/ConfirmDialog';
 import { showToast } from '@/src/components/common/Toast';
-
-const DENSITY_OPTIONS = [
-  { value: 'compact', label: 'Compact' },
-  { value: 'comfortable', label: 'Comfortable' },
-  { value: 'spacious', label: 'Spacious' },
-];
 
 const WIDTH_OPTIONS = [
   { value: 'compact', label: 'Compact' },
@@ -57,31 +52,20 @@ const PAYMENT_SCALE_OPTIONS = [
   { value: 'large', label: 'Large' },
 ];
 
-const CONTENT_SCALE_MIN = 60;
-const CONTENT_SCALE_MAX = 150;
+// Changes left without saving, to a payment for example: here again when the same person comes back
+let unsaved = null;
 
 export default function SettingsPage() {
   const router = useRouter();
   const { staff } = useStaff();
-  const [settings, setSettings] = useState(getUiSettings());
+  const [settings, setSettings] = useState(() => (unsaved?.staffId === staff?._id && unsaved?.settings) || getUiSettings());
+  const [saved, setSaved] = useState(getUiSettings);
   const [allLocations, setAllLocations] = useState([]);
-  const [expanded, setExpanded] = useState({
-    sidebar: true,
-    till: true,
-    cartButtons: true,
-    layout: true,
-    payment: true,
-    system: true,
-    systemPrint: true,
-    login: true,
-    summary: true,
-  });
+  const [expanded, setExpanded] = useState({ sizes: true });
   const [saving, setSaving] = useState(false);
-  const [success, setSuccess] = useState('');
-  const [error, setError] = useState('');
-  const [saveLabel, setSaveLabel] = useState('Save Settings');
+  const [status, setStatus] = useState({ text: '', bad: false });
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
-  const canAccessSettings = hasPosPermission(staff, 'settingsAccess');
+  const isChanged = JSON.stringify(settings) !== JSON.stringify(saved);
 
   // Track online/offline status
   useEffect(() => {
@@ -95,9 +79,24 @@ export default function SettingsPage() {
     };
   }, []);
 
+  // The cart, the sidebar and the rest follow the choices as they are made. The scales wait for Save:
+  // they would move the slider from under the finger.
   useEffect(() => {
-    setSettings(getUiSettings());
-  }, []);
+    const { contentScale, textScale } = getUiSettings().system;
+    window.dispatchEvent(new CustomEvent('uiSettings:updated', { detail: { ...settings, system: { ...settings.system, contentScale, textScale } } }));
+  }, [settings]);
+
+  const latest = useRef(null);
+  latest.current = isChanged && !saving ? { staffId: staff?._id, settings } : null;
+  useEffect(
+    () => () => {
+      unsaved = latest.current;
+      if (unsaved) showToast('Your settings are not saved yet. Open Settings again to save them.', 'warning', 6000);
+      // Back to what is saved
+      window.dispatchEvent(new CustomEvent('uiSettings:updated'));
+    },
+    []
+  );
 
   useEffect(() => {
     const fetchServerSettings = async () => {
@@ -110,8 +109,9 @@ export default function SettingsPage() {
         if (!res.ok) return;
         const data = await res.json();
         if (data?.settings) {
-          saveUiSettings(data.settings);
-          setSettings(data.settings);
+          const fromStore = saveUiSettings(data.settings);
+          setSaved(fromStore);
+          if (!latest.current) setSettings(fromStore);
         }
       } catch (err) {
         // fallback to local settings
@@ -184,14 +184,9 @@ export default function SettingsPage() {
     }));
   };
 
-  const updateLayoutSetting = (key, value) => {
-    setSettings((prev) => ({
-      ...prev,
-      layout: {
-        ...prev.layout,
-        [key]: value,
-      },
-    }));
+  /** Puts changes into one part of the settings. */
+  const updateGroup = (group, changes) => {
+    setSettings((prev) => ({ ...prev, [group]: { ...prev[group], ...changes } }));
   };
 
   const updatePaymentSetting = (key, value) => {
@@ -240,12 +235,6 @@ export default function SettingsPage() {
     });
   };
 
-  const adjustContentScale = (delta) => {
-    const current = Number(settings.system?.contentScale || defaultUiSettings.system?.contentScale || 100);
-    const next = Math.min(CONTENT_SCALE_MAX, Math.max(CONTENT_SCALE_MIN, current + delta));
-    updateSystemSetting('contentScale', next);
-  };
-
   const updateQuickAmount = (key, value) => {
     setSettings((prev) => ({
       ...prev,
@@ -259,60 +248,47 @@ export default function SettingsPage() {
     }));
   };
 
-  const handleSave = async () => {
+  const save = async (next) => {
     setSaving(true);
-    setError('');
+    setStatus({ text: '', bad: false });
     try {
-      // Always save locally first
-      saveUiSettings(settings);
-
-      if (staff?.storeId && isOnline) {
+      // This till first, so it works offline too
+      let kept = saveUiSettings(next);
+      let everywhere = false;
+      if (staff?.storeId) {
         try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 5000);
           const res = await fetch('/api/ui-settings', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ storeId: staff.storeId, settings }),
-            signal: controller.signal,
+            body: JSON.stringify({ storeId: staff.storeId, settings: kept }),
+            signal: AbortSignal.timeout(8000),
           });
-          clearTimeout(timeoutId);
-          if (res.ok) {
-            const data = await res.json();
-            if (data?.settings) {
-              saveUiSettings(data.settings);
-              setSettings(data.settings);
-            }
+          const data = res.ok ? await res.json() : null;
+          if (data?.settings) {
+            kept = saveUiSettings(data.settings);
+            everywhere = true;
           }
         } catch (syncErr) {
-          // Server save failed (offline or timeout) — local save already done
-          console.warn('Settings saved locally only (server unreachable)');
+          console.warn('Settings saved on this till only:', syncErr.message);
         }
       }
-      setSaveLabel('Saved');
-      setSuccess('✅ Settings saved');
-      setTimeout(() => {
-        setSuccess('');
-        setSaveLabel('Save Settings');
-      }, 2500);
+      setSettings(kept);
+      setSaved(kept);
+      setStatus(everywhere ? { text: 'Saved', bad: false } : { text: 'Saved on this till only. Save again when the internet is back, so it stays.', bad: true });
     } catch (err) {
-      setError(err.message || 'Failed to save settings');
+      setStatus({ text: `Not saved: ${err.message}`, bad: true });
     } finally {
       setSaving(false);
     }
   };
 
   const handleReset = async () => {
-    const ok = await showConfirm('Reset settings to defaults?', {
+    const ok = await showConfirm('Every setting on this page goes back to how it was at first, on every till.', {
       title: 'Reset Settings',
       confirmLabel: 'Reset',
       variant: 'danger',
     });
-    if (ok) {
-      const defaults = resetUiSettings();
-      setSettings(defaults);
-      showToast('Settings reset to defaults', 'success');
-    }
+    if (ok) await save(defaultUiSettings);
   };
 
   const summary = {
@@ -325,10 +301,13 @@ export default function SettingsPage() {
       settings.adminControls?.openTillCashEntry ? 'Open Till cash entry enabled' : 'Open Till cash entry disabled',
       settings.adminControls?.adjustFloat ? 'Adjust Float enabled' : 'Adjust Float disabled',
     ],
-    layout: [
-      `Sidebar width: ${settings.layout?.sidebarWidth || defaultUiSettings.layout.sidebarWidth}`,
-      `Cart panel width: ${settings.layout?.cartPanelWidth || defaultUiSettings.layout.cartPanelWidth}`,
-      `Content density: ${settings.layout?.contentDensity || defaultUiSettings.layout.contentDensity}`,
+    sizes: [
+      ...[
+        ['Product cards', settings.productCards],
+        ['Category cards', settings.categoryCards],
+      ].map(([name, cards]) => `${name}: size ${cards.size}%, text ${cards.text}%, gap ${cards.gap}px, ${cards.perRow || 'auto'} in a row`),
+      `Cart: ${settings.layout.cartPanelWidth}, lines ${settings.cartLines.size}%, text ${settings.cartLines.text}%, gap ${settings.cartLines.gap}px, buttons ${settings.cartLines.buttons}%`,
+      `Sidebar width: ${settings.layout.sidebarWidth}`,
     ],
     payment: [
       `Payment scale: ${settings.payment?.scale || defaultUiSettings.payment.scale}`,
@@ -340,7 +319,8 @@ export default function SettingsPage() {
         .join(', ') || 'None'}`,
     ],
     system: [
-      `Content scale: ${settings.system?.contentScale || defaultUiSettings.system?.contentScale || 100}%`,
+      `Content scale: ${settings.system.contentScale}%`,
+      `Text size: ${settings.system.textScale}%`,
     ],
     login: [
       `Exit button: ${settings.login?.showExitButton !== false ? 'Shown' : 'Hidden'}`,
@@ -368,7 +348,7 @@ export default function SettingsPage() {
         {/* Header */}
         <div className="bg-gradient-to-r from-slate-700 to-slate-800 text-white p-6">
           <div className="flex items-center justify-between">
-            <h1 className="text-3xl font-bold">⚙️ System Settings</h1>
+            <h1 className="text-3xl font-bold text-white">System Settings</h1>
             {!isOnline && (
               <span className="bg-amber-500 text-white text-xs font-bold px-3 py-1 rounded-full">
                 OFFLINE — Saved locally
@@ -376,26 +356,29 @@ export default function SettingsPage() {
             )}
           </div>
           <p className="text-slate-200 mt-2">
-            Configure sidebar menus, till controls, layout spacing, and system scale
+            Changes show on the screen at once. Save keeps them, on every till.
           </p>
         </div>
 
         <div className="p-6 space-y-6">
-          {/* Messages */}
-          {error && (
-            <div className="bg-red-50 border border-red-200 text-red-800 px-4 py-3 rounded-lg">
-              {error}
-            </div>
-          )}
-
-          {success && (
-            <div className="bg-green-50 border border-green-200 text-green-800 px-4 py-3 rounded-lg flex items-center justify-between">
-              <span>{success}</span>
-              <span className="text-xs font-semibold bg-green-100 text-green-700 px-2 py-1 rounded-full border border-green-200">
-                Saved
+          {/* MENU and cart sizes */}
+          <div className="border border-gray-200 rounded-lg overflow-hidden">
+            <button
+              onClick={() => toggleSection('sizes')}
+              className="w-full flex items-center gap-3 px-5 py-4 bg-gray-50 hover:bg-gray-100 text-left font-semibold text-gray-800"
+            >
+              <FontAwesomeIcon icon={faTableCellsLarge} className="text-indigo-600 w-5 h-5" />
+              Cards and Cart: Sizes and Gaps
+              <span className="ml-auto">
+                <FontAwesomeIcon icon={expanded.sizes ? faChevronDown : faChevronRight} />
               </span>
-            </div>
-          )}
+            </button>
+            {expanded.sizes && (
+              <div className="p-5 bg-white">
+                <SizeSettings settings={settings} onChange={updateGroup} />
+              </div>
+            )}
+          </div>
 
           {/* Sidebar Sections */}
           <div className="border border-gray-200 rounded-lg overflow-hidden">
@@ -444,6 +427,24 @@ export default function SettingsPage() {
                   <FontAwesomeIcon icon={faGripHorizontal} className="text-green-600 w-4 h-4" />
                   <span className="font-semibold text-gray-700">Apps</span>
                 </label>
+
+                <div>
+                  <label htmlFor="sidebar-width" className="block text-sm font-semibold text-gray-700 mb-2">
+                    Sidebar Width
+                  </label>
+                  <select
+                    id="sidebar-width"
+                    value={settings.layout.sidebarWidth}
+                    onChange={(e) => updateGroup('layout', { sidebarWidth: e.target.value })}
+                    className="w-full border border-gray-300 rounded p-2 focus:ring-2 focus:ring-blue-500"
+                  >
+                    {WIDTH_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             )}
           </div>
@@ -508,7 +509,6 @@ export default function SettingsPage() {
                 </p>
                 {[
                   { key: 'print', label: 'Print', desc: 'Print current order receipt' },
-                  { key: 'pettyCash', label: 'Petty Cash', desc: 'Record petty cash withdrawal' },
                   { key: 'adjust', label: 'Adjust Float', desc: 'Add/remove cash from till' },
                   { key: 'delete', label: 'Delete', desc: 'Clear the current cart' },
                   { key: 'hold', label: 'Hold', desc: 'Hold current order for later' },
@@ -526,80 +526,6 @@ export default function SettingsPage() {
                     </div>
                   </label>
                 ))}
-              </div>
-            )}
-          </div>
-
-          {/* Layout & Spacing */}
-          <div className="border border-gray-200 rounded-lg overflow-hidden">
-            <button
-              onClick={() => toggleSection('layout')}
-              className="w-full flex items-center gap-3 px-5 py-4 bg-gray-50 hover:bg-gray-100 text-left font-semibold text-gray-800"
-            >
-              <FontAwesomeIcon icon={faRulerCombined} className="text-indigo-600 w-5 h-5" />
-              Layout & Spacing
-              <span className="ml-auto">
-                <FontAwesomeIcon icon={expanded.layout ? faChevronDown : faChevronRight} />
-              </span>
-            </button>
-            {expanded.layout && (
-              <div className="p-5 space-y-4 bg-white">
-                <p className="text-sm text-gray-600">
-                  Adjust the visual spacing and sizing of the entire POS layout.
-                </p>
-
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-2">
-                    Content Density
-                  </label>
-                  <select
-                    value={settings.layout?.contentDensity || 'comfortable'}
-                    onChange={(e) => updateLayoutSetting('contentDensity', e.target.value)}
-                    className="w-full border border-gray-300 rounded p-2 focus:ring-2 focus:ring-blue-500"
-                  >
-                    {DENSITY_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2">
-                      Sidebar Width
-                    </label>
-                    <select
-                      value={settings.layout?.sidebarWidth || 'standard'}
-                      onChange={(e) => updateLayoutSetting('sidebarWidth', e.target.value)}
-                      className="w-full border border-gray-300 rounded p-2 focus:ring-2 focus:ring-blue-500"
-                    >
-                      {WIDTH_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-semibold text-gray-700 mb-2">
-                      Cart Panel Width
-                    </label>
-                    <select
-                      value={settings.layout?.cartPanelWidth || 'standard'}
-                      onChange={(e) => updateLayoutSetting('cartPanelWidth', e.target.value)}
-                      className="w-full border border-gray-300 rounded p-2 focus:ring-2 focus:ring-blue-500"
-                    >
-                      {WIDTH_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
               </div>
             )}
           </div>
@@ -704,14 +630,14 @@ export default function SettingsPage() {
             )}
           </div>
 
-          {/* Content Scale */}
+          {/* Whole screen */}
           <div className="border border-gray-200 rounded-lg overflow-hidden">
             <button
               onClick={() => toggleSection('system')}
               className="w-full flex items-center gap-3 px-5 py-4 bg-gray-50 hover:bg-gray-100 text-left font-semibold text-gray-800"
             >
               <FontAwesomeIcon icon={faRulerCombined} className="text-cyan-600 w-5 h-5" />
-              Content Scale
+              Whole Screen: Scale and Text Size
               <span className="ml-auto">
                 <FontAwesomeIcon icon={expanded.system ? faChevronDown : faChevronRight} />
               </span>
@@ -719,36 +645,10 @@ export default function SettingsPage() {
             {expanded.system && (
               <div className="p-5 space-y-4 bg-white">
                 <p className="text-sm text-gray-600">
-                  Scale content up or down for screens where resolution can&apos;t be adjusted.
+                  For screens where everything is too small or too big. These two change when you save.
                 </p>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => adjustContentScale(-5)}
-                    className="px-3 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded font-bold"
-                  >
-                    -5%
-                  </button>
-                  <input
-                    type="range"
-                    min={CONTENT_SCALE_MIN}
-                    max={CONTENT_SCALE_MAX}
-                    step={5}
-                    value={Number(settings.system?.contentScale || 100)}
-                    onChange={(e) => updateSystemSetting('contentScale', Number(e.target.value))}
-                    className="flex-1"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => adjustContentScale(5)}
-                    className="px-3 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 rounded font-bold"
-                  >
-                    +5%
-                  </button>
-                </div>
-                <div className="text-sm font-semibold text-gray-700">
-                  Current scale: {Number(settings.system?.contentScale || 100)}%
-                </div>
+                <SizeControl label="Buttons, pictures and spacing" value={settings.system.contentScale} limits={[60, 150, 5]} onChange={(value) => updateSystemSetting('contentScale', value)} />
+                <SizeControl label="Text size" value={settings.system.textScale} limits={[80, 150, 5]} onChange={(value) => updateSystemSetting('textScale', value)} />
               </div>
             )}
           </div>
@@ -941,8 +841,8 @@ export default function SettingsPage() {
                   <div>{summary.till.join(' | ')}</div>
                 </div>
                 <div>
-                  <div className="font-semibold text-gray-900 mb-1">Layout</div>
-                  <div>{summary.layout.join(' | ')}</div>
+                  <div className="font-semibold text-gray-900 mb-1">Cards, Cart and Sidebar</div>
+                  <div>{summary.sizes.join(' | ')}</div>
                 </div>
                 <div>
                   <div className="font-semibold text-gray-900 mb-1">Complete Payment</div>
@@ -960,23 +860,24 @@ export default function SettingsPage() {
             )}
           </div>
 
-          {/* Buttons */}
-          <div className="flex gap-4 pt-6 border-t border-gray-200">
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className="flex-1 px-6 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition disabled:opacity-50 font-semibold"
-            >
-              {saving ? 'Saving...' : saveLabel}
-            </button>
-            <button
-              onClick={handleReset}
-              className="px-6 py-2 bg-gray-300 text-gray-700 rounded hover:bg-gray-400 transition"
-            >
-              Reset Defaults
-            </button>
-          </div>
         </div>
+      </div>
+
+      {/* Always in reach, however far down the page */}
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 rounded-lg border border-gray-200 bg-white p-2 text-sm shadow-lg sm:gap-3 sm:p-3 sm:text-base">
+        <span role="status" className={`mr-auto text-sm font-semibold ${status.bad ? 'text-red-700' : isChanged ? 'text-amber-800' : 'text-green-700'}`}>
+          {isChanged && !status.bad ? 'Changes not saved yet' : status.text}
+        </span>
+        <button onClick={handleReset} disabled={saving} className="px-3 sm:px-5 py-2.5 bg-gray-200 text-gray-800 rounded hover:bg-gray-300 transition">
+          Reset Defaults
+        </button>
+        <button
+          onClick={() => save(settings)}
+          disabled={saving || (!isChanged && !status.bad)}
+          className="px-4 sm:px-8 py-2.5 bg-blue-600 text-white rounded hover:bg-blue-700 transition disabled:opacity-50 font-semibold"
+        >
+          {saving ? 'Saving...' : 'Save Settings'}
+        </button>
       </div>
     </div>
   );

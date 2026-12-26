@@ -20,54 +20,37 @@ function getTransport() {
 }
 
 const WORDS = {
-  stay: {
-    confirmed: ["Your stay is confirmed", "We have confirmed your stay request. Our team will be ready for your arrival."],
-    completed: ["Your stay is marked completed", `Thank you for staying with ${HOTEL_NAME}.`],
-    cancelled: ["Your stay was cancelled", "Your stay request has been cancelled by the hotel team. Contact us if you need to reschedule or submit a new request."],
-  },
-  table: {
-    confirmed: ["Your table is confirmed", "We have confirmed your table reservation. Your table has been reserved by the hotel team."],
-    cancelled: ["Your reservation was cancelled", "Your table reservation has been cancelled by the hotel team. Contact us if you need to reschedule or submit a new request."],
-  },
+  confirmed: ["Your stay is confirmed", "We have confirmed your stay request. Our team will be ready for your arrival."],
+  completed: ["Your stay is marked completed", `Thank you for staying with ${HOTEL_NAME}.`],
+  cancelled: ["Your stay was cancelled", "Your stay request has been cancelled by the hotel team. Contact us if you need to reschedule or submit a new request."],
 };
 
-const rowsFor = (kind, entry) =>
-  (kind === "stay"
-    ? [
-        ["Reference", entry._id],
-        ["Room", entry.roomName || "Any available room"],
-        ["Stay", `${stayKey(entry.checkInDate)} to ${stayKey(entry.checkOutDate)}`],
-        ["Guests", `${people(entry.adults, "adult", "adults")}${entry.children ? `, ${people(entry.children, "child", "children")}` : ""}`],
-        ["Room rate", entry.roomRate ? naira(entry.roomRate) : ""],
-        ["Total amount", entry.totalAmount ? naira(entry.totalAmount) : ""],
-        ["Arrival", entry.preferredArrivalTime],
-        ["Notes", entry.specialRequests],
-      ]
-    : [
-        ["Reference", entry._id],
-        ["Date", stayKey(entry.reservationDate)],
-        ["Time", entry.reservationTime],
-        ["Party size", entry.partySize],
-        ["Area", entry.areaPreference],
-        ["Occasion", entry.occasion],
-        ["Notes", entry.specialRequests],
-      ]
-  ).filter(([, value]) => value);
+const rowsFor = (stay) =>
+  [
+    ["Reference", stay._id],
+    ["Room", stay.roomName || "Any available room"],
+    ["Stay", `${stayKey(stay.checkInDate)} to ${stayKey(stay.checkOutDate)}`],
+    ["Guests", `${people(stay.adults, "adult", "adults")}${stay.children ? `, ${people(stay.children, "child", "children")}` : ""}`],
+    ["Room rate", stay.roomRate ? naira(stay.roomRate) : ""],
+    ["Total amount", stay.totalAmount ? naira(stay.totalAmount) : ""],
+    ["Arrival", stay.preferredArrivalTime],
+    ["Notes", stay.specialRequests],
+  ].filter(([, value]) => value);
 
-export async function sendReservationEmail({ kind, reservation }, { Store }) {
-  const words = WORDS[kind]?.[reservation.status];
-  const transport = reservation.email && words ? getTransport() : null;
+export async function sendStayEmail(stay, { Store }) {
+  const words = WORDS[stay.status];
+  const transport = stay.email && words ? getTransport() : null;
   if (!transport) return "skipped";
 
   const [title, message] = words;
   try {
     const store = await Store.findOne({}).select("email storePhone").lean();
     const help = `If you need help, contact us via ${store?.email || process.env.EMAIL_USER} or ${store?.storePhone || "our reservations desk"}.`;
-    const rows = rowsFor(kind, reservation);
-    const greeting = `Hi ${reservation.guestName || "Guest"},`;
+    const rows = rowsFor(stay);
+    const greeting = `Hi ${stay.guestName || "Guest"},`;
     await transport.sendMail({
       from: `"${HOTEL_NAME}" <${process.env.EMAIL_USER}>`,
-      to: reservation.email,
+      to: stay.email,
       subject: `${HOTEL_NAME}: ${title.toLowerCase()}`,
       text: `${greeting}\n\n${message}\n\n${rows.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\n${help}`,
       html: `<!doctype html><html lang="en"><body style="margin:0;padding:24px;background:#f7f0e3;font-family:Segoe UI,Arial,sans-serif;">

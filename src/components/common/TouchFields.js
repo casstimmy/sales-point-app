@@ -88,11 +88,10 @@ export function PhoneField({ label, value, onChange }) {
   );
 }
 
-/** type: "date" or "time". */
-export const DateField = ({ label, type = "date", ...props }) => (
+export const DateField = ({ label, ...props }) => (
   <Field label={label}>
     <input
-      type={type}
+      type="date"
       onClick={(event) => {
         try {
           event.currentTarget.showPicker?.();

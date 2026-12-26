@@ -1,7 +1,6 @@
 /**
- * Hotel stays and table reservations, shared with the website and the inventory admin app (the
- * "hotelbookings" and "hoteltablereservations" collections). Keep these schemas in step with
- * inventory-admin-app/models/HotelBooking.js and HotelTableReservation.js.
+ * Hotel stays, shared with the website and the inventory admin app (the "hotelbookings" collection).
+ * Keep this schema in step with inventory-admin-app/models/HotelBooking.js.
  *
  * Every stay is one HotelBooking, however it began: reserved on the website, by phone, or a guest who
  * walked in. What the tills took for it is on the stay too (tillSales), so it is never charged twice.
@@ -64,24 +63,6 @@ const HotelBookingSchema = new Schema(
   { timestamps: true, collection: "hotelbookings" }
 );
 
-const HotelTableReservationSchema = new Schema(
-  {
-    siteKey: { type: String, default: "hotel" },
-    guestName: { type: String, required: true, trim: true },
-    email: { ...text, lowercase: true },
-    phone: { type: String, required: true, trim: true },
-    reservationDate: { type: Date, required: true },
-    reservationTime: { type: String, required: true, trim: true },
-    partySize: { type: Number, required: true, min: 1 },
-    areaPreference: text,
-    occasion: text,
-    specialRequests: text,
-    status: { type: String, enum: ["requested", "confirmed", "cancelled", "completed"], default: "requested" },
-    cancelledAt: day,
-  },
-  { timestamps: true, collection: "hoteltablereservations" }
-);
 
 export const HotelBooking = mongoose.models.HotelBooking || mongoose.model("HotelBooking", HotelBookingSchema);
-export const HotelTableReservation =
-  mongoose.models.HotelTableReservation || mongoose.model("HotelTableReservation", HotelTableReservationSchema);
+

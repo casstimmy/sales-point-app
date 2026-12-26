@@ -119,7 +119,7 @@ const getBotReply = (question) => {
 
   if (q.includes("petty cash")) {
     return {
-      text: "Petty cash withdrawals:\n\u2022 Use the PETTY CASH button in the cart panel\n\u2022 Enter the amount and reason for the withdrawal\n\u2022 This records the cash out and adjusts the till balance",
+      text: "This till does not record petty cash. If money is taken out of the drawer, tell a manager and mention it in the closing notes when the till is closed.",
     };
   }
 

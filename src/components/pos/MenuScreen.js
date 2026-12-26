@@ -3,180 +3,30 @@
  * 
  * MENU tab - displays product categories from database.
  * - Fetches categories and products from API
- * - Color-coded category buttons
- * - Touch-optimized spacing and sizing
  * - Category click loads products from database
+ * - At the Hotel till, room cards show their guest and open the room (HotelDesk)
+ * - Card sizes and gaps come from System Settings (MenuCards)
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import Image from 'next/image';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import {
-  faBaby,
-  faCookie,
-  faBreadSlice,
-  faUtensils,
-  faSoap,
-  faHeart,
-  faSnowflake,
-  faBook,
-  faShirt,
-  faWineGlass,
-  faLeaf,
-  faSyncAlt,
-  faWifi,
-  faX,
-  faSearch,
-} from '@fortawesome/free-solid-svg-icons';
+import { faSyncAlt, faWifi, faX, faSearch } from '@fortawesome/free-solid-svg-icons';
 import { useCart } from '../../context/CartContext';
 import PaymentPanel from './PaymentPanel';
 import { useStaff } from '../../context/StaffContext';
 import { getLocalCategories, getLocalProductsByCategory, syncCategories, syncProducts, getAllLocalProducts } from '../../lib/indexedDB';
-import { initOfflineSync, getOnlineStatus, getImageUrl, shouldShowPlaceholder, syncPendingTransactions, syncPendingTillCloses } from '../../lib/offlineSync';
+import { initOfflineSync, getOnlineStatus, syncPendingTransactions, syncPendingTillCloses } from '../../lib/offlineSync';
 import { cleanupOldTransactions } from '../../lib/indexedDBCleanup';
 import AlphaKeyboardModal from '../common/AlphaKeyboardModal';
-import { showToast } from '../common/Toast';
-import RoomReservationModal from './RoomReservationModal';
-import { whyRoomIsTaken } from '../../lib/hotelDeskClient';
-import {
-  ROOM_STATUSES,
-  getRoomStatusLabel,
-  isRoomProduct,
-  isRoomUnavailable,
-  toReservationDetails,
-} from '../../lib/roomReservations';
-
-// Color mapping for categories
-const CATEGORY_COLORS = {
-  'Bakery': 'from-amber-500 to-amber-600',
-  'Drinks': 'from-blue-500 to-blue-600',
-  'Food': 'from-orange-500 to-orange-600',
-  'Hotel': 'from-purple-500 to-purple-600',
-  'Wine': 'from-red-500 to-red-600',
-};
-
-const CATEGORY_ICONS = {
-  'Bakery': faBreadSlice,
-  'Drinks': faWineGlass,
-  'Food': faUtensils,
-  'Hotel': faBook,
-  'Wine': faWineGlass,
-};
-
-const CATEGORY_ICON_BY_KEY = {
-  bakery: faBreadSlice,
-  bread: faBreadSlice,
-  drinks: faWineGlass,
-  drink: faWineGlass,
-  beverage: faWineGlass,
-  beverages: faWineGlass,
-  food: faUtensils,
-  hotel: faBook,
-  wine: faWineGlass,
-  wines: faWineGlass,
-  baby: faBaby,
-  babies: faBaby,
-  cookie: faCookie,
-  cookies: faCookie,
-  cleaning: faSoap,
-  beauty: faHeart,
-  frozen: faSnowflake,
-  clothing: faShirt,
-  fashion: faShirt,
-  natural: faLeaf,
-  books: faBook,
-};
-
-const normalizeIconToken = (value) =>
-  String(value || '')
-    .toLowerCase()
-    .replace(/^fa[srlbd]?[-_]/, '')
-    .replace(/[\s_-]+/g, '')
-    .trim();
+import { useUiSettings } from '../../hooks/useUiSettings';
+import { isRoomProduct } from '../../lib/roomReservations';
+import { RoomsSummary, useHotelDesk } from './HotelDesk';
+import { CardGrid, CategoryCard, ProductCard, RoomCard } from './MenuCards';
 
 const normalizeLocationToken = (value) =>
   String(value || '')
     .trim()
     .toLowerCase();
-
-const getCategoryPropertyValue = (category, keys = []) => {
-  if (!Array.isArray(category?.properties)) return null;
-  const normalizedKeys = keys.map((key) => normalizeIconToken(key));
-  for (const prop of category.properties) {
-    if (!prop || typeof prop !== 'object') continue;
-    const propKey = normalizeIconToken(prop.name || prop.key || prop.label);
-    if (!normalizedKeys.includes(propKey)) continue;
-    if (typeof prop.value === 'string' && prop.value.trim()) return prop.value.trim();
-    if (typeof prop.val === 'string' && prop.val.trim()) return prop.val.trim();
-    if (typeof prop.text === 'string' && prop.text.trim()) return prop.text.trim();
-    if (typeof prop.url === 'string' && prop.url.trim()) return prop.url.trim();
-    if (Array.isArray(prop.values) && prop.values.length > 0) {
-      const firstValue = prop.values[0];
-      if (typeof firstValue === 'string' && firstValue.trim()) return firstValue.trim();
-    }
-  }
-  return null;
-};
-
-const getCategoryImageUrl = (category) => {
-  const firstImage = Array.isArray(category?.images) && category.images.length > 0
-    ? category.images[0]
-    : null;
-
-  const candidates = [
-    firstImage?.thumb,
-    firstImage?.full,
-    firstImage?.url,
-    category?.image,
-    category?.imageUrl,
-    category?.thumbnail,
-    getCategoryPropertyValue(category, ['image', 'imageUrl', 'thumbnail', 'iconImage', 'iconUrl']),
-  ];
-
-  const valid = candidates.find((url) => typeof url === 'string' && url.trim().length > 0);
-  return valid ? valid.trim() : null;
-};
-
-const getProductImageUrl = (product) => {
-  const firstImage = Array.isArray(product?.images) && product.images.length > 0
-    ? product.images[0]
-    : null;
-
-  const candidates = [
-    firstImage?.thumb,
-    firstImage?.thumbnail,
-    firstImage?.small,
-    firstImage?.medium,
-    firstImage?.url,
-    firstImage?.secure_url,
-    product?.thumbnail,
-    product?.imageUrl,
-    product?.image,
-    firstImage?.full,
-  ];
-
-  const valid = candidates.find((url) => typeof url === 'string' && url.trim().length > 0);
-  return valid ? valid.trim() : null;
-};
-
-const shouldBypassImageOptimization = (src) => {
-  const value = String(src || '').toLowerCase();
-  return value.includes('_thumb.') || value.includes('image-bucket-admin.s3.amazonaws.com');
-};
-
-const getCategoryIcon = (category) => {
-  const configuredIcon = category?.icon
-    || category?.iconName
-    || getCategoryPropertyValue(category, ['icon', 'iconName']);
-
-  const configuredKey = normalizeIconToken(configuredIcon);
-  if (configuredKey && CATEGORY_ICON_BY_KEY[configuredKey]) {
-    return CATEGORY_ICON_BY_KEY[configuredKey];
-  }
-
-  const nameKey = normalizeIconToken(category?.name);
-  return CATEGORY_ICON_BY_KEY[nameKey] || CATEGORY_ICONS[category?.name] || faBook;
-};
 
 // Default categories to show if API fails and no cache exists
 const DEFAULT_CATEGORIES = [
@@ -187,7 +37,7 @@ const DEFAULT_CATEGORIES = [
   { _id: '5', name: 'Wine' },
 ];
 
-export default function MenuScreen({ onOpenHotel }) {
+export default function MenuScreen() {
   const [categories, setCategories] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [products, setProducts] = useState([]);
@@ -198,64 +48,31 @@ export default function MenuScreen({ onOpenHotel }) {
   const [loadingProducts, setLoadingProducts] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState(null);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [loadingImages, setLoadingImages] = useState({}); // Track loading state for each product image
-  const [failedImages, setFailedImages] = useState(new Set()); // Track failed images
-  const [failedCategoryImages, setFailedCategoryImages] = useState(new Set()); // Track failed category images
+  const [pictureRound, setPictureRound] = useState(0); // Goes up to try pictures that failed again
   const [error, setError] = useState(null); // Track errors for data fetching
   const [isOnline, setIsOnline] = useState(true); // Track online status
-  const [pendingTransactions, setPendingTransactions] = useState(0); // Track unsync'd transactions
   const [showSearchKeyboard, setShowSearchKeyboard] = useState(false);
-  const [roomToBook, setRoomToBook] = useState(null);
-  const imageObserver = useRef(null);
   const handleManualSyncRef = useRef(null);
   const { addItem, activeCart, showPaymentPanel } = useCart();
   const { location } = useStaff(); // Get store location
+  const settings = useUiSettings();
+  const hotel = useHotelDesk();
 
-  const buildCartPayload = useCallback((product, overrides = {}) => ({
-    id: product._id || product.id,
-    name: product.name,
-    price: product.salePriceIncTax,
-    category: product.category,
-    quantity: 1,
-    productType: product.productType || 'standard',
-    roomStatus: product.roomStatus || ROOM_STATUSES.AVAILABLE,
-    currentBooking: product.currentBooking || null,
-    ...overrides,
-  }), []);
-
-  const handleProductSelect = useCallback((product) => {
+  const handleProductSelect = (product) => {
     if (isRoomProduct(product)) {
-      if (isRoomUnavailable(product)) {
-        const taken = `${product.name || 'This room'} is ${getRoomStatusLabel(product.roomStatus).toLowerCase()}.`;
-        if (onOpenHotel) {
-          showToast(`${taken} Tap it here to take a payment or check the guest out.`, 'info', 5000);
-          onOpenHotel();
-        } else {
-          setError(taken);
-        }
-        return;
-      }
-      setError(null);
-      setRoomToBook(product);
+      hotel.openRoom(product);
       return;
     }
 
-    addItem(buildCartPayload(product));
-  }, [addItem, buildCartPayload, onOpenHotel]);
-
-  const handleRoomBookingConfirm = useCallback(async (booking) => {
-    if (!roomToBook) return;
-
-    const reason = await whyRoomIsTaken({ roomId: roomToBook._id || roomToBook.id, from: booking.checkIn, to: booking.checkOut });
-    if (reason) throw new Error(reason);
-    addItem(buildCartPayload(roomToBook, {
-      productType: 'room',
-      roomStatus: booking.arrived ? ROOM_STATUSES.OCCUPIED : ROOM_STATUSES.RESERVED,
-      reservationDetails: toReservationDetails(booking),
-    }));
-    setError(null);
-    setRoomToBook(null);
-  }, [addItem, buildCartPayload, roomToBook]);
+    addItem({
+      id: product._id || product.id,
+      name: product.name,
+      price: product.salePriceIncTax,
+      category: product.category,
+      quantity: 1,
+      productType: product.productType || 'standard',
+    });
+  };
 
   const filterProductsForLocation = useCallback((productList = []) => {
     if (!Array.isArray(productList)) return [];
@@ -344,6 +161,8 @@ export default function MenuScreen({ onOpenHotel }) {
   // Listen for transaction completion to refresh products (separate effect so it
   // re-binds when selectedCategory changes, but doesn't re-run initOfflineSync)
   useEffect(() => {
+    let left = false;
+    const show = (list) => !left && setProducts(list);
     const handleTransactionCompleted = async () => {
       console.log('📲 Transaction completed event received, refreshing products...');
 
@@ -380,7 +199,7 @@ export default function MenuScreen({ onOpenHotel }) {
               const data = await response.json();
               const freshProducts = data.data || [];
               if (freshProducts.length > 0) {
-                setProducts(freshProducts);
+                show(freshProducts);
                 // Also update IndexedDB with fresh data
                 try { await syncProducts(freshProducts); } catch (e) {}
                 console.log(`✅ Auto-refreshed ${freshProducts.length} products from API`);
@@ -407,7 +226,7 @@ export default function MenuScreen({ onOpenHotel }) {
           localProducts = await getLocalProductsByCategory(categoryId);
         }
         if (localProducts && localProducts.length > 0) {
-          setProducts(filterProductsForLocation(localProducts));
+          show(filterProductsForLocation(localProducts));
         }
       }
     };
@@ -436,6 +255,7 @@ export default function MenuScreen({ onOpenHotel }) {
     window.addEventListener('online', handleBackOnline);
     
     return () => {
+      left = true;
       window.removeEventListener('transactions:completed', handleTransactionCompleted);
       window.removeEventListener('online', handleBackOnline);
     };
@@ -446,8 +266,7 @@ export default function MenuScreen({ onOpenHotel }) {
     const handleProductsRefresh = () => {
       console.log('🔄 Products refresh triggered from sidebar sync');
       // Clear failed images so they retry loading
-      setFailedImages(new Set());
-      setFailedCategoryImages(new Set());
+      setPictureRound((round) => round + 1);
       // Trigger the manual sync which fetches all products and categories
       handleManualSyncRef.current?.();
     };
@@ -652,6 +471,11 @@ export default function MenuScreen({ onOpenHotel }) {
       return;
     }
 
+    // A slow answer for a category that has been left must not replace the one on show
+    let left = false;
+    const show = (list) => !left && setProducts(list);
+    const finish = () => !left && setLoadingProducts(false);
+
     const fetchProducts = async () => {
       setLoadingProducts(true);
       setError(null);
@@ -663,8 +487,8 @@ export default function MenuScreen({ onOpenHotel }) {
 
         if (!location?._id) {
           console.log("📍 Waiting for active location before loading products");
-          setProducts([]);
-          setLoadingProducts(false);
+          show([]);
+          finish();
           return;
         }
         
@@ -680,8 +504,8 @@ export default function MenuScreen({ onOpenHotel }) {
         
         if (localProducts && localProducts.length > 0) {
           console.log("✅ Found", localProducts.length, "products in local storage");
-          setProducts(localProducts);
-          setLoadingProducts(false);
+          show(localProducts);
+          finish();
           return; // Use local products - no API call
         }
         
@@ -699,8 +523,8 @@ export default function MenuScreen({ onOpenHotel }) {
           
           if (categoryFiltered.length > 0) {
             console.log("✅ Filtered", categoryFiltered.length, "products from all local products");
-            setProducts(categoryFiltered);
-            setLoadingProducts(false);
+            show(categoryFiltered);
+            finish();
             return;
           }
         }
@@ -722,8 +546,8 @@ export default function MenuScreen({ onOpenHotel }) {
             );
             // The cache only has the categories opened so far: ask the server for the others
             if (categoryFiltered.length > 0 || !isOnline) {
-              setProducts(categoryFiltered);
-              setLoadingProducts(false);
+              show(categoryFiltered);
+              finish();
               return;
             }
           }
@@ -741,7 +565,7 @@ export default function MenuScreen({ onOpenHotel }) {
             if (response.ok) {
               const data = await response.json();
               console.log("🛍️ Products from API:", data.data?.length || 0);
-              setProducts(data.data || []);
+              show(data.data || []);
               // Save to IndexedDB for offline support
               if (data.data && data.data.length > 0) {
                 await syncProducts(data.data);
@@ -770,27 +594,30 @@ export default function MenuScreen({ onOpenHotel }) {
               recordSyncTime();
             } else {
               console.warn("API returned", response.status);
-              setProducts([]);
+              show([]);
             }
           } catch (fetchErr) {
             console.error("❌ API fetch failed:", fetchErr.message);
-            setProducts([]);
+            show([]);
           }
         } else {
           // Offline or user has synced before - show empty with message
           console.log("📦 No products for this category - use Sync Products to load");
-          setProducts([]);
+          show([]);
         }
         
-        setLoadingProducts(false);
+        finish();
       } catch (err) {
         console.error('❌ Unexpected error in fetchProducts:', err);
-        setProducts([]);
-        setLoadingProducts(false);
+        show([]);
+        finish();
       }
     };
 
     fetchProducts();
+    return () => {
+      left = true;
+    };
   }, [selectedCategory, isOnline, location?._id, filterProductsForLocation, recordSyncTime]);
 
   // Manual sync button handler - syncs ALL products and categories
@@ -897,12 +724,6 @@ export default function MenuScreen({ onOpenHotel }) {
   // Keep ref updated for event listener
   handleManualSyncRef.current = handleManualSync;
 
-  // Callback for image error handling
-  const handleImageError = useCallback((productId) => {
-    setFailedImages(prev => new Set([...prev, productId]));
-    setLoadingImages(prev => ({ ...prev, [productId]: false }));
-  }, []);
-
   // Handle search button click - apply search filter
   const handleSearchClick = () => {
     const value = searchTerm.trim();
@@ -910,6 +731,18 @@ export default function MenuScreen({ onOpenHotel }) {
     setSearchTerm(value);
     setShowSearchKeyboard(false);
   };
+
+  // What the chosen category, or the search, shows
+  const searched = appliedSearch.toLowerCase();
+  const matches = (product) => product.name.toLowerCase().includes(searched) || product.description?.toLowerCase().includes(searched);
+  const shownProducts = appliedSearch ? (allProducts.length > 0 ? allProducts : products).filter(matches) : products;
+
+  // Rooms are on show: bring their guests up to date
+  const showsRooms = !showPaymentPanel && hotel.atHotel && shownProducts.some(isRoomProduct);
+  const reloadRooms = hotel.reload;
+  useEffect(() => {
+    if (showsRooms) reloadRooms();
+  }, [showsRooms, reloadRooms]);
 
   return (
     <div className="flex flex-col h-full bg-neutral-50 overflow-hidden text-sm sm:text-base">
@@ -1040,174 +873,33 @@ export default function MenuScreen({ onOpenHotel }) {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-1.5 sm:gap-3 auto-rows-max">
-              {categories.map(category => {
-                const categoryKey = String(category._id || category.id || category.name);
-                const color = CATEGORY_COLORS[category.name] || 'from-neutral-500 to-neutral-600';
-                const icon = getCategoryIcon(category);
-                const categoryImage = getCategoryImageUrl(category);
-                const useCategoryImage = Boolean(categoryImage) && !failedCategoryImages.has(categoryKey);
-                
+            <CardGrid kind="categoryCards" settings={settings}>
+              {categories.map((category) => {
+                const key = String(category._id || category.id || category.name);
                 return (
-                  <button
-                    key={categoryKey}
+                  <CategoryCard
+                    key={`${key}-${pictureRound}`}
+                    category={category}
+                    pictures={settings.categoryCards.pictures}
+                    selected={Boolean(selectedCategory) && key === String(selectedCategory._id || selectedCategory.id || selectedCategory.name)}
                     onClick={() => {
                       setSelectedCategory(category);
                       setAppliedSearch('');
                       setSearchTerm('');
                     }}
-                    className={`relative h-20 sm:h-28 rounded-lg overflow-hidden shadow-md hover:shadow-lg transition-all duration-base transform hover:scale-105 touch-manipulation ${
-                      selectedCategory?._id === category._id || selectedCategory?.id === category.id ? 'ring-4 ring-primary-500' : ''
-                    }`}
-                  >
-                    {useCategoryImage ? (
-                      <>
-                        <Image
-                          src={categoryImage}
-                          alt={category.name}
-                          fill
-                          sizes="(max-width: 640px) 50vw, (max-width: 1280px) 20vw, 180px"
-                          quality={68}
-                          unoptimized={shouldBypassImageOptimization(categoryImage)}
-                          className="object-cover"
-                          onError={() => {
-                            setFailedCategoryImages((prev) => new Set([...prev, categoryKey]));
-                          }}
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/40 to-black/20" />
-                      </>
-                    ) : (
-                      <div className={`absolute inset-0 bg-gradient-to-br ${color} opacity-90`} />
-                    )}
-
-                    {/* Content */}
-                    <div className="relative h-full flex flex-col items-center justify-center text-white text-center p-2 sm:p-3">
-                      {!useCategoryImage && (
-                        <FontAwesomeIcon icon={icon} className="w-6 h-6 sm:w-8 sm:h-8 mb-1.5 sm:mb-2" />
-                      )}
-                      <div className="text-sm sm:text-base font-bold leading-tight line-clamp-2">{category.name}</div>
-                    </div>
-                  </button>
+                  />
                 );
               })}
-            </div>
+            </CardGrid>
           )}
         </div>
 
         {/* Product List - Category view or Search Results */}
-        {false && appliedSearch ? (
-          // Search Results View - Search across all products
-          <div className="bg-white rounded-lg border-2 border-green-200 p-3 mt-3">
-            <div className="text-base font-bold text-neutral-900 mb-3">
-              🔍 Search Results
-            </div>
-            {(() => {
-              const searchResults = allProducts.filter(product =>
-                product.name.toLowerCase().includes(appliedSearch.toLowerCase()) ||
-                (product.description && product.description.toLowerCase().includes(appliedSearch.toLowerCase()))
-              );
-              
-              return searchResults.length > 0 ? (
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 auto-rows-max">
-                  {searchResults.map(product => {
-                    const productKey = product._id || product.id;
-                    const productImage = getProductImageUrl(product);
-                    const showProductImage = isOnline && productImage && !failedImages.has(productKey);
-                    const roomProduct = isRoomProduct(product);
-                    const roomUnavailable = isRoomUnavailable(product);
-                    const roomStatusLabel = getRoomStatusLabel(product.roomStatus);
-
-                    return (
-                    <button
-                      key={productKey}
-                      onClick={() => handleProductSelect(product)}
-                      disabled={roomUnavailable && !onOpenHotel}
-                      className={`relative bg-white rounded-lg border-2 border-green-200 hover:border-green-400 hover:shadow-lg transition-all shadow-sm touch-manipulation overflow-hidden active:scale-[0.98] ${roomUnavailable && !onOpenHotel ? 'opacity-70 cursor-not-allowed' : ''}`}
-                    >
-                      {/* Top Row: Image + Details Side by Side */}
-                      <div className="flex h-14 sm:h-16">
-                        {/* Product Image */}
-                        <div className="w-14 h-14 sm:w-16 sm:h-16 bg-gradient-to-br from-green-50 to-green-100 flex items-center justify-center overflow-hidden flex-shrink-0 relative">
-                          {!isOnline && (
-                            <div className="absolute inset-0 flex items-center justify-center bg-gray-100 z-20">
-                              <div className="text-xl">📦</div>
-                            </div>
-                          )}
-                          
-                          {isOnline && loadingImages[productKey] && !failedImages.has(productKey) && (
-                            <div className="absolute inset-0 flex items-center justify-center bg-gray-100 z-10">
-                              <div className="animate-pulse text-lg">⏳</div>
-                            </div>
-                          )}
-                          
-                          {showProductImage ? (
-                            <Image
-                              src={productImage}
-                              alt={product.name}
-                              fill
-                              sizes="64px"
-                              quality={62}
-                              unoptimized={shouldBypassImageOptimization(productImage)}
-                              className="object-cover"
-                              onLoad={() => setLoadingImages(prev => ({ ...prev, [productKey]: false }))}
-                              onError={() => handleImageError(productKey)}
-                            />
-                          ) : (
-                            <div className="text-xl">📦</div>
-                          )}
-                          
-                          {/* Search Badge */}
-                          <div className="absolute top-1 left-1 px-1 py-0.5 rounded text-xs font-bold bg-green-600 text-white">
-                            🔍
-                          </div>
-                        </div>
-
-                        {/* Product Details */}
-                        <div className="flex-1 p-1.5 flex flex-col justify-between min-w-0">
-                          <div className="text-[11px] sm:text-xs font-semibold text-gray-800 leading-tight line-clamp-2">
-                            {product.name}
-                          </div>
-                          <div className="flex items-center justify-between mt-1">
-                            {/* Stock Badge */}
-                            {roomProduct ? (
-                              <span className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs font-bold ${roomUnavailable ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}`}>
-                                {roomStatusLabel}
-                              </span>
-                            ) : product.quantity !== undefined && (
-                              <span className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs font-bold ${
-                                product.quantity <= 0 ? 'bg-red-100 text-red-700' :
-                                product.quantity <= 5 ? 'bg-yellow-100 text-yellow-700' :
-                                'bg-green-100 text-green-700'
-                              }`}>
-                                {product.quantity <= 0 ? 'Out' : `${product.quantity} left`}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Bottom Row: Price Full Width */}
-                      <div className="bg-gradient-to-r from-green-500 to-green-600 px-2 py-1">
-                        <div className="text-sm sm:text-base font-black text-white text-center">
-                          ₦{Math.round(product.salePriceIncTax || 0).toLocaleString()}
-                        </div>
-                      </div>
-                    </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="text-xs text-neutral-400 py-2 text-center">
-                  No products match &quot;{searchTerm}&quot;
-                </div>
-              );
-            })()}
-          </div>
-        ) : (selectedCategory || appliedSearch) && (
-          // Category View
+        {(selectedCategory || appliedSearch) && (
           <div className="bg-white rounded-lg border-2 border-primary-200 p-2 sm:p-3 mt-2 sm:mt-3">
-            <div className="text-sm sm:text-base font-bold text-neutral-900 mb-2 sm:mb-3">
-              {selectedCategory.name}
+            <div className="mb-2 sm:mb-3">
+              <div className="text-sm sm:text-base font-bold text-neutral-900">{appliedSearch ? `Search: ${appliedSearch}` : selectedCategory.name}</div>
+              {showsRooms && <RoomsSummary />}
             </div>
             {loadingProducts ? (
               <div className="flex items-center justify-center py-6">
@@ -1221,110 +913,28 @@ export default function MenuScreen({ onOpenHotel }) {
                   </div>
                 </div>
               </div>
-            ) : (() => {
-              const searchSource = appliedSearch && allProducts.length > 0 ? allProducts : products;
-              const filteredProducts = appliedSearch
-                ? searchSource.filter(product =>
-                    product.name.toLowerCase().includes(appliedSearch.toLowerCase()) ||
-                    (product.description && product.description.toLowerCase().includes(appliedSearch.toLowerCase()))
-                  )
-                : searchSource;
-              
-              return filteredProducts.length > 0 ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 auto-rows-max">
-                {filteredProducts.map(product => {
-                  const productKey = product._id || product.id;
-                  const productImage = getProductImageUrl(product);
-                  const showProductImage = isOnline && productImage && !failedImages.has(productKey);
-                  const roomProduct = isRoomProduct(product);
-                  const roomUnavailable = isRoomUnavailable(product);
-                  const roomStatusLabel = getRoomStatusLabel(product.roomStatus);
-
-                  return (
-                  <button
-                    key={productKey}
-                    onClick={() => handleProductSelect(product)}
-                    disabled={roomUnavailable && !onOpenHotel}
-                    className={`relative bg-white rounded border border-gray-200 hover:border-cyan-400 hover:shadow-md transition-all shadow-sm touch-manipulation overflow-hidden active:scale-[0.98] w-full ${roomUnavailable && !onOpenHotel ? 'opacity-70 cursor-not-allowed' : ''}`}
-                  >
-                    {/* Top Row: Image + Details Side by Side */}
-                    <div className="flex h-14 sm:h-16">
-                      {/* Product Image */}
-                      <div className="w-14 h-14 sm:w-16 sm:h-16 bg-gradient-to-br from-gray-50 to-gray-100 flex items-center justify-center overflow-hidden flex-shrink-0 relative">
-                        {!isOnline && (
-                          <div className="absolute inset-0 flex items-center justify-center bg-gray-100 z-20">
-                            <div className="text-xl">📦</div>
-                          </div>
-                        )}
-                        
-                        {isOnline && loadingImages[productKey] && !failedImages.has(productKey) && (
-                          <div className="absolute inset-0 flex items-center justify-center bg-gray-100 z-10">
-                            <div className="animate-pulse text-lg">⏳</div>
-                          </div>
-                        )}
-                        
-                        {showProductImage ? (
-                          <Image
-                            src={productImage}
-                            alt={product.name}
-                            fill
-                            sizes="64px"
-                            quality={62}
-                            unoptimized={shouldBypassImageOptimization(productImage)}
-                            className="object-cover"
-                            onLoad={() => setLoadingImages(prev => ({ ...prev, [productKey]: false }))}
-                            onError={() => handleImageError(productKey)}
-                          />
-                        ) : (
-                          <div className="text-xl">📦</div>
-                        )}
-                      </div>
-
-                      {/* Product Details */}
-                      <div className="flex-1 p-1 flex flex-col justify-between min-w-0">
-                        <div className="text-[11px] sm:text-xs font-bold text-gray-800 leading-tight line-clamp-2">
-                          {product.name}
-                        </div>
-                        <div className="flex items-center justify-end mt-0.5">
-                          {/* Stock Badge - Right Aligned */}
-                          {roomProduct ? (
-                            <span className={`px-1 py-0.5 rounded text-[10px] sm:text-xs font-bold ${roomUnavailable ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}`}>
-                              {roomStatusLabel}
-                            </span>
-                          ) : product.quantity !== undefined && (
-                            <span className={`px-1 py-0.5 rounded text-[10px] sm:text-xs font-bold ${
-                              product.quantity <= 0 ? 'bg-red-100 text-red-700' :
-                              product.quantity <= 5 ? 'bg-yellow-100 text-yellow-700' :
-                              'bg-green-100 text-green-700'
-                            }`}>
-                              {product.quantity <= 0 ? 'Out' : `${parseFloat(product.quantity.toFixed(2))}`}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Bottom Row: Price Full Width */}
-                    <div className="bg-gradient-to-r from-cyan-500 to-cyan-600 px-2 py-1">
-                      <div className="text-sm sm:text-base font-black text-white text-center">
-                        ₦{Math.round(product.salePriceIncTax || 0).toLocaleString()}
-                      </div>
-                    </div>
-                  </button>
+            ) : shownProducts.length > 0 ? (
+              <CardGrid kind="productCards" settings={settings}>
+                {shownProducts.map((product) => {
+                  const id = product._id || product.id;
+                  const card = { product, look: settings.productCards, online: isOnline, onClick: () => handleProductSelect(product) };
+                  return isRoomProduct(product) ? (
+                    <RoomCard key={`${id}-${pictureRound}`} {...card} room={hotel.roomOf(id)} />
+                  ) : (
+                    <ProductCard key={`${id}-${pictureRound}`} {...card} />
                   );
                 })}
-              </div>
+              </CardGrid>
             ) : (
-              <div className="text-xs text-gray-400 py-2 text-center">
-                {searchTerm ? 'No products match your search' : 'No products in this category'}
+              <div className="text-xs text-gray-500 py-2 text-center">
+                {appliedSearch ? 'No products match your search' : 'No products in this category'}
               </div>
-            );
-            })()}
+            )}
           </div>
         )}
 
         {/* Empty State */}
-        {!selectedCategory && (
+        {!selectedCategory && !appliedSearch && (
           <div className="flex items-center justify-center text-gray-400 text-center py-6">
             <div>
               <div className="text-2xl mb-1">📦</div>
@@ -1348,11 +958,6 @@ export default function MenuScreen({ onOpenHotel }) {
         }}
         onClose={() => setShowSearchKeyboard(false)}
         onSubmit={handleSearchClick}
-      />
-      <RoomReservationModal
-        product={roomToBook}
-        onClose={() => setRoomToBook(null)}
-        onConfirm={handleRoomBookingConfirm}
       />
     </div>
   );
