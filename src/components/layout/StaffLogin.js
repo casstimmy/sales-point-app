@@ -6,7 +6,7 @@ import { useStaff } from "../../context/StaffContext";
 import OpenTillModal from "../pos/OpenTillModal";
 import ClockInOutModal from "../common/ClockInOutModal";
 import { syncCategories, syncProducts } from "../../lib/indexedDB";
-import { syncPendingTillOpens, syncPendingTillCloses, syncPendingTransactions } from "../../lib/offlineSync";
+import { syncPendingTillOpens, syncPendingTillCloses, syncPendingTransactions, getPendingTransactionsCount } from "../../lib/offlineSync";
 import { getStoreLogo, setStoreLogo } from "../../lib/logoCache";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -101,7 +101,7 @@ export default function StaffLogin() {
   const [error, setError] = useState("");
   const [isOnline, setIsOnline] = useState(true);
   const [currentTime, setCurrentTime] = useState("");
-  const [hasPendingTransactions, setHasPendingTransactions] = useState(true);
+  const [hasPendingTransactions, setHasPendingTransactions] = useState(false);
   const [currentTillDisplay, setCurrentTillDisplay] = useState("TILL 1"); // Display only
   const [showOpenTillModal, setShowOpenTillModal] = useState(false);
   const [loginData, setLoginData] = useState(null); // Store login data to use after till opens
@@ -485,6 +485,23 @@ export default function StaffLogin() {
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  /* Show "HAS PENDING TRANSACTIONS" only while this device holds sales that have not reached the
+     server: counted when the screen opens and again whenever a sync changes the queue (no polling) */
+  useEffect(() => {
+    let cancelled = false;
+    const refreshPending = () => {
+      getPendingTransactionsCount()
+        .then((count) => { if (!cancelled) setHasPendingTransactions(count > 0); })
+        .catch(() => {});
+    };
+    refreshPending();
+    window.addEventListener("pos:sync-state-changed", refreshPending);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("pos:sync-state-changed", refreshPending);
     };
   }, []);
 
