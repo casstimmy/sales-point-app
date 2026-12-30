@@ -35,7 +35,8 @@ export default async function handler(req, res) {
       activeTills.map(async (till) => {
         const storeKey = String(till.storeId || "");
         if (storeKey && !storeCache.has(storeKey)) {
-          storeCache.set(storeKey, Store.findById(till.storeId).select("locations").lean());
+          // exec() gives one promise the tills can share; a query itself can only be awaited once.
+          storeCache.set(storeKey, Store.findById(till.storeId).select("locations").lean().exec());
         }
         const store = storeKey ? await storeCache.get(storeKey) : null;
         const location = store?.locations?.find(
