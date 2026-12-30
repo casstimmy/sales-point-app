@@ -102,7 +102,7 @@ export default function PrinterSettingsPanel({ staff = null, location = null }) 
             </li>
           ))}
         </ol>
-        <Notice text="A browser always shows its print window. The St Michaels POS app for Windows prints straight to the till's printer without it." />
+        <Notice text="A browser always shows its print window. The St Michael's POS app for Windows prints straight to the till's printer without it." />
       </Section>
     </SettingsPage>
   );
