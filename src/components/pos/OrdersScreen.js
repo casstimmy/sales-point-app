@@ -9,7 +9,7 @@
  * - Offline sync warning banner
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faCalendar,
@@ -27,7 +27,7 @@ import { useCart } from '../../context/CartContext';
 import { useStaff } from '../../context/StaffContext';
 import { getCompletedTransactions, cacheCompletedTransactions, getCachedCompletedTransactions } from '../../lib/offlineSync';
 import { getReceiptSettings, printTransactionReceipt } from '../../lib/receiptPrinting';
-import { receiptNumberOf } from '../../lib/receiptViewModel';
+import { buildReceiptViewModel, receiptNumberOf } from '../../lib/receiptViewModel';
 import { hasPosPermission } from '@/src/lib/posPermissions';
 import { showToast } from '../common/Toast';
 
@@ -432,6 +432,7 @@ export default function OrdersScreen({ onNavigateToMenu, view = null }) {
     receiptNumber: order.receiptNumber,
     createdAt: order.createdAt || new Date().toISOString(),
     items: (order.items || []).map((item) => ({
+      ...item, // a room's dates are on its receipt line
       productId: item.productId || item.id,
       name: item.name || 'Unknown Item',
       quantity: item.quantity || item.qty || 1,
@@ -445,6 +446,8 @@ export default function OrdersScreen({ onNavigateToMenu, view = null }) {
     incrementName: order.incrementName || '',
     promotionValueType: order.promotionValueType || null,
     customerType: order.customerType || null,
+    shippingCost: Number(order.shippingCost || 0),
+    deliveryFeeName: order.deliveryFeeName || '',
     total: Number(order.total || 0),
     amountPaid: Number(order.amountPaid || order.total || 0),
     change: Number(order.change || 0),
@@ -453,9 +456,16 @@ export default function OrdersScreen({ onNavigateToMenu, view = null }) {
     tenderType: order.tenderType || null,
     tenderPayments: order.tenderPayments || [],
     location: order.location || till?.locationName || 'Main Store',
-    locationAddress: order.locationAddress || '',
+    // The server's list has no address: a sale made at this till's location has this location's
+    locationAddress: order.locationAddress || (order.location === location?.name ? location?.address : '') || '',
     status: 'completed',
-  }), [till?.locationName]);
+  }), [till?.locationName, location?.name, location?.address]);
+
+  // The discount, charge and delivery lines of the sale being viewed, as its receipt shows them
+  const detailAdjustments = useMemo(
+    () => (detailOrder ? buildReceiptViewModel(buildPrintableTransaction(detailOrder)).adjustmentLines : []),
+    [detailOrder, buildPrintableTransaction]
+  );
 
   const handlePrintOrder = useCallback(async (order) => {
     if (!order) return;
@@ -515,6 +525,8 @@ export default function OrdersScreen({ onNavigateToMenu, view = null }) {
           incrementName: tx.incrementName || '',
           promotionValueType: tx.promotionValueType || null,
           customerType: tx.customerType || null,
+          shippingCost: tx.shippingCost || tx.deliveryFee || 0,
+          deliveryFeeName: tx.deliveryFeeName || '',
           customerId: tx.customerId || null,
           customerName: tx.customerName || null,
           appliedPromotion: tx.appliedPromotion || null,
@@ -1162,28 +1174,16 @@ export default function OrdersScreen({ onNavigateToMenu, view = null }) {
                 <span>Subtotal</span>
                 <span>₦{Number(detailOrder.subtotal || detailOrder.total || 0).toLocaleString('en-NG')}</span>
               </div>
-              {detailOrder.discount > 0 && (
-                <div className={`flex justify-between text-sm font-semibold ${detailOrder.promotionValueType === 'INCREMENT' ? 'text-green-600' : 'text-red-600'}`}>
-                  <span>{detailOrder.customerType || (detailOrder.promotionValueType === 'INCREMENT' ? 'Price Adjustment' : 'Discount')}</span>
-                  <span>{detailOrder.promotionValueType === 'INCREMENT' ? '+' : '-'}₦{Number(detailOrder.discount).toLocaleString('en-NG')}</span>
+              {detailAdjustments.map((line, index) => (
+                <div key={index} className={`flex justify-between gap-4 text-sm font-semibold ${line.type === 'subtract' ? 'text-red-600' : 'text-green-600'}`}>
+                  <span className="min-w-0 break-words">{line.label}</span>
+                  <span>{line.type === 'subtract' ? '-' : '+'}₦{line.amount.toLocaleString('en-NG')}</span>
                 </div>
-              )}
-              {detailOrder.incrementAmount > 0 && detailOrder.promotionValueType !== 'INCREMENT' && (
-                <div className="flex justify-between text-sm text-green-600 font-semibold">
-                  <span>{detailOrder.customerType || 'Price Adjustment'}</span>
-                  <span>+₦{Number(detailOrder.incrementAmount).toLocaleString('en-NG')}</span>
-                </div>
-              )}
+              ))}
               {detailOrder.tax > 0 && (
                 <div className="flex justify-between text-sm text-gray-700">
                   <span>Tax</span>
                   <span>₦{Number(detailOrder.tax).toLocaleString('en-NG')}</span>
-                </div>
-              )}
-              {detailOrder.shippingCost > 0 && (
-                <div className="flex justify-between text-sm text-gray-700">
-                  <span>Shipping</span>
-                  <span>₦{Number(detailOrder.shippingCost).toLocaleString('en-NG')}</span>
                 </div>
               )}
               <div className="flex justify-between text-sm font-bold text-gray-800 pt-1.5 border-t-2 border-gray-300">

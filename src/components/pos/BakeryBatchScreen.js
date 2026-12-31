@@ -212,6 +212,7 @@ function CustomerChooser({ customers, recentCustomers, value, onChange, onCreate
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState({ name: "", phone: "" });
   const [saving, setSaving] = useState(false);
+  const { location } = useStaff();
 
   const selected = value ? customers.find((customer) => String(customer._id) === value) || recentCustomers.find((entry) => entry.customerId === value) : null;
 
@@ -250,7 +251,7 @@ function CustomerChooser({ customers, recentCustomers, value, onChange, onCreate
           method: "POST",
           headers: { "Content-Type": "application/json" },
           // A regular customer: any staff member may add one (bulk buyer is for managers to set)
-          body: JSON.stringify({ name: draft.name.trim(), phone: draft.phone.trim(), type: "REGULAR" }),
+          body: JSON.stringify({ name: draft.name.trim(), phone: draft.phone.trim(), type: "REGULAR", locationId: location?._id }),
         });
         const created = await response.json().catch(() => ({}));
         if (!response.ok || !created?._id) throw new Error(created?.message || "Couldn't add the customer.");
@@ -797,7 +798,7 @@ export default function BakeryBatchScreen() {
       setLoading(false);
     }
     // The customer list is for wholesale customers; it's fine if it fails.
-    fetch("/api/customers")
+    fetch(`/api/customers?locationId=${encodeURIComponent(locationId)}`)
       .then((response) => (response.ok ? response.json() : []))
       .then((list) => setCustomers(Array.isArray(list) ? list : []))
       .catch(() => {});

@@ -985,6 +985,11 @@ export default function CartPanel({ onPay }) {
                             {roomReservation?.guestName || "Room booking"}{roomDateRange ? ` · ${roomDateRange}` : ""}
                           </div>
                         )}
+                        {roomReservation?.balance > 0 && (
+                          <div className="scaled-2xs font-semibold text-red-700">
+                            Part payment, ₦{roomReservation.balance.toLocaleString()} left to pay
+                          </div>
+                        )}
                       </div>
                       <div className="col-span-2 text-center scaled-xs sm:scaled-sm font-semibold text-neutral-900">
                         {item.quantity}
@@ -1092,7 +1097,11 @@ export default function CartPanel({ onPay }) {
                         {/* Quantity Control - Center */}
                         {isRoomItem ? (
                           <div className="rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-center scaled-xs font-bold">
-                            ROOM BOOKING · {item.quantity} {item.quantity === 1 ? "NIGHT" : "NIGHTS"}
+                            {roomReservation.balance > 0
+                              ? `PART PAYMENT · ₦${roomReservation.balance.toLocaleString()} LEFT TO PAY`
+                              : roomReservation.rate > 0 && item.price !== roomReservation.rate
+                                ? "ROOM BOOKING · REST OF THE BALANCE"
+                                : `ROOM BOOKING · ${item.quantity} ${item.quantity === 1 ? "NIGHT" : "NIGHTS"}`}
                           </div>
                         ) : (
                           <>

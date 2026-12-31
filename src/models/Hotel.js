@@ -14,7 +14,11 @@ const day = { type: Date, default: null };
 const TillSaleSchema = new Schema(
   {
     saleId: { type: String, required: true },
+    // Whole nights this paid for; 0 for a part payment that isn't a whole night
     nights: { type: Number, default: 0 },
+    // How much of the stay's price it settles, before any discount. Older entries only have nights.
+    value: Number,
+    // The money taken
     amount: { type: Number, default: 0 },
     at: { type: Date, default: null },
     staffName: { type: String, default: "" },
@@ -57,7 +61,7 @@ const HotelBookingSchema = new Schema(
     cancelledBySale: { type: Boolean, default: false },
     // Changed at the desk, so the sale's own dates no longer count
     datesChanged: { type: Boolean, default: false },
-    // Why a guest left with nights not paid for, and who allowed it
+    // Why a guest left with a balance not paid, and who allowed it
     unpaidReason: text,
   },
   { timestamps: true, collection: "hotelbookings" }

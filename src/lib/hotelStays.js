@@ -4,9 +4,13 @@
  * A stay is one HotelBooking record (src/models/Hotel.js). The room it is in says so on the product
  * (roomStatus, currentBooking), with "hotel-booking:<stay id>" as its source. Functions take the
  * models to use, so the desktop app can run them on the cloud database when a sale reaches it.
+ *
+ * A flat is a room product that lists the rooms inside it (flatRooms). A guest who takes the flat takes
+ * every room in it: they all carry the same stay. One of its rooms can be let on its own, and then the
+ * whole flat can't be until that guest leaves.
  */
 import { getLagosDayKey, shiftDay, toMoney, toObjectId } from "@/src/lib/bakery";
-import { getRoomReservationDetails, isRoomProduct } from "@/src/lib/roomReservations";
+import { DEFAULT_CHECK_OUT_TIME, getRoomReservationDetails, isClockTime, isRoomProduct, wholeNights } from "@/src/lib/roomReservations";
 
 export const STAY_SOURCE_PREFIX = "hotel-booking:";
 const DAY_MS = 86400000;
@@ -20,18 +24,41 @@ export const nightsBetween = (from, to) => Math.round((Date.parse(`${to}T12:00:0
 /** Stays hold their dates as midnight UTC, as the website saves them. */
 export const stayDate = (key) => new Date(`${key}T00:00:00.000Z`);
 export const stayKey = (date) => (date ? new Date(date).toISOString().slice(0, 10) : "");
-const lagosKey = (date) => (date && !Number.isNaN(new Date(date).getTime()) ? getLagosDayKey(new Date(date)) : "");
-/** Guests leave by noon, Lagos time. */
-const leavingTime = (key) => new Date(`${key}T12:00:00.000+01:00`);
+export const lagosKey = (date) => (date && !Number.isNaN(new Date(date).getTime()) ? getLagosDayKey(new Date(date)) : "");
+/** When a guest leaving that day has to be out, Lagos time. */
+export const leavingTime = (key, time = DEFAULT_CHECK_OUT_TIME) => new Date(`${key}T${time}:00.000+01:00`);
 
-/** What a stay comes to: nights, the rate, what the tills took, and what is still to pay. */
+/** The Hotel location, with its check-out time. Same rule as the inventory app (pickScopeLocation "hotel"). */
+export async function getHotelLocation({ Store }) {
+  const store = await Store.findOne({ "locations.0": { $exists: true } })
+    .select("locations._id locations.name locations.publicSite locations.checkOutTime")
+    .lean();
+  const locations = store?.locations || [];
+  const named = (location) => String(location.name || "").trim().toLowerCase();
+  const location =
+    locations.find((entry) => named(entry) === "hotel") ||
+    locations.find((entry) => named(entry).includes("hotel")) ||
+    locations.find((entry) => entry.publicSite === "hotel");
+  if (!location) return null;
+  const { checkOutTime } = location;
+  return { _id: String(location._id), name: location.name, checkOutTime: isClockTime(checkOutTime) ? checkOutTime : DEFAULT_CHECK_OUT_TIME };
+}
+export const checkOutTimeOf = async (models) => (await getHotelLocation(models))?.checkOutTime || DEFAULT_CHECK_OUT_TIME;
+
+/**
+ * What a stay comes to: its nights and rate, the price (charge), how much of that is settled, the
+ * balance (due, in whole naira) and the money taken (paid, less than settled after a discount).
+ * owes: something is left to pay, also when the room has no price yet.
+ */
 export function stayMoney(stay, roomPrice = 0) {
   const nights = Math.max(1, Math.round(Number(stay.nights) || 1));
   const rate = toMoney(Number(stay.roomRate) || Number(stay.totalAmount || 0) / nights || roomPrice);
   const sales = stay.tillSales || [];
-  const paidNights = sales.reduce((sum, sale) => sum + (Number(sale.nights) || 0), 0);
-  const dueNights = Math.max(0, nights - paidNights);
-  return { nights, rate, paidNights, dueNights, due: toMoney(dueNights * rate), paid: toMoney(sales.reduce((sum, sale) => sum + (Number(sale.amount) || 0), 0)) };
+  const total = (figure) => toMoney(sales.reduce((sum, sale) => sum + (Number(figure(sale)) || 0), 0));
+  const charge = toMoney(nights * rate);
+  const settled = total((sale) => sale.value ?? sale.nights * rate);
+  const due = Math.max(0, Math.round(charge - settled));
+  return { nights, rate, charge, settled, due, owes: rate > 0 ? due > 0 : total((sale) => sale.nights) < nights, paid: total((sale) => sale.amount) };
 }
 
 /* ------------------------------------------------------------------ rooms */
@@ -46,15 +73,15 @@ export const stayIdOf = (room) => {
 /** Whether the guest is in the room, checked in here or in the inventory app. */
 export const isInside = (stay, room) => Boolean(stay.arrivedAt) || (room?.roomStatus === "occupied" && stayIdOf(room) === String(stay._id));
 
-/** What the room says about the stay it is taken for. */
-export const roomFor = (stay, roomStatus) => ({
+/** What a room says about the stay it is taken for. */
+const roomFor = (stay, roomStatus, checkOutTime) => ({
   roomStatus,
   quantity: 0,
   currentBooking: {
     guestName: stay.guestName,
     guestPhone: stay.phone || "",
     checkInAt: roomStatus === "occupied" ? stay.arrivedAt || new Date() : stay.checkInDate,
-    checkOutAt: leavingTime(stayKey(stay.checkOutDate)),
+    checkOutAt: leavingTime(stayKey(stay.checkOutDate), checkOutTime),
     notes: stay.specialRequests || "",
     sourceTransactionId: sourceOf(stay),
     sourceTransactionStatus: stay.status,
@@ -62,21 +89,36 @@ export const roomFor = (stay, roomStatus) => ({
   },
 });
 
+const LIVE_ROOM = { productType: "room", isArchived: { $ne: true } };
+const ROOM_FIELDS = "name salePriceIncTax roomStatus currentBooking flatRooms";
+export const isFlat = (room) => Boolean(room?.flatRooms?.length);
+
+/** A room with the rooms inside it when it is a flat (inside), and the flat it is in when it is in one (flat). */
+export async function withFlat({ Product }, room, session = null) {
+  if (!room) return null;
+  const [inside, flat] = isFlat(room)
+    ? [await Product.find({ ...LIVE_ROOM, _id: { $in: room.flatRooms } }).select(ROOM_FIELDS).sort({ name: 1 }).session(session).lean(), null]
+    : [[], await Product.findOne({ ...LIVE_ROOM, flatRooms: room._id }).select(ROOM_FIELDS).session(session).lean()];
+  return { ...room, inside, flat };
+}
+
 /**
- * Puts a stay in its room. False when someone else has the room. alsoFrom: what the room carries when
- * it was taken for this same guest before the stay had a record.
+ * Puts a stay in its room, and in every room inside it when it is a flat. False when someone else has
+ * any of them; nothing is changed then. alsoFrom: what the room carries when it was taken for this same
+ * guest before the stay had a record.
  */
-export async function takeRoom({ Product }, stay, roomStatus, session, alsoFrom = []) {
-  const result = await Product.updateOne(
-    {
-      _id: stay.roomProduct,
-      productType: "room",
-      $or: [{ roomStatus: { $nin: TAKEN } }, { "currentBooking.sourceTransactionId": { $in: [sourceOf(stay), ...alsoFrom] } }],
-    },
-    { $set: roomFor(stay, roomStatus) },
-    { session }
-  );
-  return result.matchedCount > 0;
+export async function takeRoom(models, stay, roomStatus, session, alsoFrom = []) {
+  const { Product } = models;
+  const room = await withFlat(models, await Product.findOne({ ...LIVE_ROOM, _id: stay.roomProduct }).select(ROOM_FIELDS).session(session).lean(), session);
+  if (!room) return false;
+  const ids = [room, ...room.inside].map((entry) => entry._id);
+  const theirs = {
+    _id: { $in: ids },
+    $or: [{ roomStatus: { $nin: TAKEN } }, { "currentBooking.sourceTransactionId": { $in: [sourceOf(stay), ...alsoFrom] } }],
+  };
+  if ((await Product.countDocuments(theirs).session(session)) < ids.length) return false;
+  await Product.updateMany(theirs, { $set: roomFor(stay, roomStatus, await checkOutTimeOf(models)) }, { session });
+  return true;
 }
 
 export const freeRoomsOf = ({ Product }, stay, session) =>
@@ -103,11 +145,17 @@ export async function atomically(models, work) {
   }
 }
 
-/** The room as it is now, held until the work is done. Null when there's no such room. */
-export const lockRoom = ({ Product }, roomId, session) =>
-  Product.findOneAndUpdate({ _id: roomId, productType: "room", isArchived: { $ne: true } }, { $set: { quantity: 0 } }, { new: true, session })
-    .select("name salePriceIncTax roomStatus currentBooking")
-    .lean();
+/**
+ * The room as it is now, with its flat or the rooms inside it, held until the work is done. A room in a
+ * flat holds the flat too, so the flat and one of its rooms can't be given away at the same moment.
+ * Null when there's no such room.
+ */
+export async function lockRoom(models, roomId, session) {
+  const { Product } = models;
+  const hold = (which) => Product.findOneAndUpdate({ ...LIVE_ROOM, ...which }, { $set: { quantity: 0 } }, { new: true, session }).select(ROOM_FIELDS).lean();
+  await hold({ flatRooms: roomId });
+  return withFlat(models, await hold({ _id: roomId }), session);
+}
 
 /* ------------------------------------------------------------------ what a sale changes */
 
@@ -128,10 +176,13 @@ async function settleLine(models, item, sale, session) {
   const details = getRoomReservationDetails(item);
   const quantity = Math.max(1, Math.round(Number(item.qty ?? item.quantity) || 1));
   const price = Number(item.price ?? item.salePriceIncTax) || 0;
+  const rate = toMoney(details.rate || price);
+  const value = toMoney(quantity * price);
   const payment = {
     saleId,
-    nights: quantity,
-    amount: toMoney(item.netTotal ?? quantity * price),
+    nights: rate > 0 ? wholeNights(value, rate) : quantity,
+    value,
+    amount: toMoney(item.netTotal ?? value),
     at: new Date(sale.createdAt || Date.now()),
     staffName: String(sale.staffName || ""),
     onCredit: sale.status === "credit",
@@ -150,7 +201,8 @@ async function settleLine(models, item, sale, session) {
   const nights = nightsBetween(checkIn, checkOut);
   const over = checkOut <= today;
   const createdFromSale = `${saleId}:${roomIdOf(item)}`;
-  payment.nights = nights;
+  // Tills that can't take part payments don't send the rate: what they sell is paid in full
+  if (!details.rate) Object.assign(payment, { nights, value: toMoney(nights * rate) });
   const fields = {
     roomProduct: toObjectId(roomIdOf(item)),
     roomName: room?.name || item.name || "",
@@ -161,8 +213,8 @@ async function settleLine(models, item, sale, session) {
     checkInDate: stayDate(checkIn),
     checkOutDate: stayDate(checkOut),
     nights,
-    roomRate: toMoney(price),
-    totalAmount: payment.amount,
+    roomRate: rate,
+    totalAmount: toMoney(payment.amount + stayMoney({ nights, roomRate: rate, tillSales: [payment] }).due),
   };
 
   let stay = await HotelBooking.findOne({ createdFromSale }).session(session).lean();
@@ -176,7 +228,7 @@ async function settleLine(models, item, sale, session) {
           createdFromSale,
           tillSales: [payment],
           status: over ? "completed" : "confirmed",
-          completedAt: over ? leavingTime(checkOut) : null,
+          completedAt: over ? leavingTime(checkOut, await checkOutTimeOf(models)) : null,
           arrivedAt: details.arrived ? payment.at : null,
         },
       ],
@@ -243,7 +295,8 @@ export async function settleSale(models, sale) {
  * still owes stays on the desk until someone takes the payment or checks them out. A stay that was
  * paid for but nobody checked in is completed too: the money was taken.
  */
-export async function closeFinishedStays({ Product, HotelBooking }, now = new Date()) {
+export async function closeFinishedStays(models, now = new Date()) {
+  const { Product, HotelBooking } = models;
   const today = getLagosDayKey(now);
   const startOfToday = new Date(`${today}T00:00:00.000+01:00`);
   const [rooms, paidStays] = await Promise.all([
@@ -253,15 +306,16 @@ export async function closeFinishedStays({ Product, HotelBooking }, now = new Da
     HotelBooking.find({ status: "confirmed", arrivedAt: null, "tillSales.0": { $exists: true }, checkOutDate: { $lt: stayDate(today) } }).lean(),
   ]);
   const held = new Set(rooms.map(stayIdOf));
-  for (const stay of paidStays) {
-    if (held.has(String(stay._id)) || stayMoney(stay).dueNights > 0) continue;
-    await HotelBooking.updateOne({ _id: stay._id, status: "confirmed" }, { $set: { status: "completed", completedAt: leavingTime(stayKey(stay.checkOutDate)) } });
+  const over = paidStays.filter((stay) => !held.has(String(stay._id)) && !stayMoney(stay).owes);
+  const checkOutTime = over.length ? await checkOutTimeOf(models) : "";
+  for (const stay of over) {
+    await HotelBooking.updateOne({ _id: stay._id, status: "confirmed" }, { $set: { status: "completed", completedAt: leavingTime(stayKey(stay.checkOutDate), checkOutTime) } });
   }
   let freed = 0;
   for (const room of rooms) {
     const stay = toObjectId(stayIdOf(room)) ? await HotelBooking.findById(stayIdOf(room)).lean() : null;
     const open = stay?.status === "confirmed";
-    const paid = open && stayMoney(stay, room.salePriceIncTax).dueNights === 0;
+    const paid = open && !stayMoney(stay, room.salePriceIncTax).owes;
     if (open && !paid && room.roomStatus === "occupied") continue;
     const result = await Product.updateOne({ _id: room._id, "currentBooking.updatedAt": room.currentBooking.updatedAt ?? null }, { $set: FREE_ROOM });
     if (!result.modifiedCount) continue;

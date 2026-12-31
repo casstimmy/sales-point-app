@@ -10,13 +10,15 @@ export default async function handler(req, res) {
     await mongooseConnect();
 
     const staff = await Staff.find({ showOnPos: { $ne: false } })
-      .select("_id name role locationName locationId isActive posPermissions")
+      .select("_id name role location locationName locationId isActive posPermissions")
       .lean();
 
     const normalized = staff.map((member) => ({
       _id: member._id,
       name: member.name,
       role: member.role,
+      // Where they work, as chosen in the inventory app; see src/lib/staffLocation.js
+      location: member.location,
       locationName: member.locationName || "",
       locationId: member.locationId || null,
       isActive: member.isActive !== false,

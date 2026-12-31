@@ -1,12 +1,13 @@
 /**
  * API Endpoint: /api/customers
  * 
- * GET: Fetch all customers
- * POST: Create new customer
+ * GET: Customers. ?locationId= leaves out the ones who belong to another location.
+ * POST: Create new customer, for the location named (locationId), or for every location
  */
 
 import { mongooseConnect } from "@/src/lib/mongoose";
 import Customer from "@/src/models/Customer";
+import Store from "@/src/models/Store";
 import { sanitizeBody } from '@/src/lib/apiValidation';
 import { requireSessionStaff } from '@/src/lib/staffSession';
 import { normalizeStaffRole } from '@/src/lib/posPermissions';
@@ -16,12 +17,23 @@ import { normalizeStaffRole } from '@/src/lib/posPermissions';
 const MANAGER_ONLY_TYPES = new Set(["VIP", "BULK_BUYER", "CREDIT"]);
 const CUSTOMER_TYPES = new Set(["REGULAR", "VIP", "NEW", "INACTIVE", "BULK_BUYER", "ONLINE", "CREDIT"]);
 
+async function getLocations() {
+  const store = await Store.findOne({ "locations.0": { $exists: true } }).select("locations._id locations.name").lean();
+  return store?.locations || [];
+}
+
 export default async function handler(req, res) {
   if (req.method === "GET") {
     try {
       await mongooseConnect();
-      
-      const customers = await Customer.find({}).sort({ createdAt: -1 }).lean();
+
+      const here = String(req.query.locationId || "");
+      const locations = here ? await getLocations() : [];
+      // Customers with no location, or one that no longer exists, show everywhere
+      const elsewhere = locations.some((location) => String(location._id) === here)
+        ? locations.filter((location) => String(location._id) !== here).map((location) => location._id)
+        : [];
+      const customers = await Customer.find(elsewhere.length ? { locationId: { $nin: elsewhere } } : {}).sort({ createdAt: -1 }).lean();
       
       return res.status(200).json(customers || []);
     } catch (error) {
@@ -49,6 +61,7 @@ export default async function handler(req, res) {
         creditLimit,
         creditBalance,
         creditNotes,
+        locationId,
       } = req.body;
       
       if (!name) {
@@ -90,13 +103,20 @@ export default async function handler(req, res) {
         return res.status(400).json({ success: false, message: "Credit balance can't be negative." });
       }
       
+      const locations = await getLocations();
+      const locationOf = (id) => locations.find((location) => String(location._id) === String(id || ""));
+
       // Check if email already exists
       if (email) {
         const existing = await Customer.findOne({ email });
         if (existing) {
+          const place = locationOf(existing.locationId);
+          const elsewhere = place && String(place._id) !== String(locationId || "");
           return res.status(400).json({ 
             success: false, 
-            message: "Email already exists" 
+            message: elsewhere
+              ? `${existing.name || "A customer"} at ${place.name} has this email. An admin can make them show at every location in the inventory app.`
+              : "Email already exists" 
           });
         }
       }
@@ -111,6 +131,7 @@ export default async function handler(req, res) {
         creditLimit: creditEnabled ? limit : 0,
         creditBalance: openingBalance,
         creditNotes: creditNotes || "",
+        locationId: locationOf(locationId)?._id || null,
         createdAt: new Date(),
         updatedAt: new Date(),
       });

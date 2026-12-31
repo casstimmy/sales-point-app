@@ -6,9 +6,10 @@
  * recorded in the cloud when the sale syncs (src/lib/sync/cloudApply.js).
  */
 import Product from '@/src/models/Product';
+import Store from '@/src/models/Store';
 import { getLagosDayKey } from '@/src/lib/bakery';
 import { ownStayModels } from '@/src/lib/hotelModels';
-import { FREE_ROOM, STAY_SOURCE_PREFIX, closeFinishedStays, hasRooms, settleSale } from '@/src/lib/hotelStays';
+import { FREE_ROOM, STAY_SOURCE_PREFIX, checkOutTimeOf, closeFinishedStays, hasRooms, leavingTime, settleSale } from '@/src/lib/hotelStays';
 import { ROOM_PRODUCT_TYPE, ROOM_STATUSES, getRoomReservationDetails, isRoomProduct } from '@/src/lib/roomReservations';
 
 const TAKEN = [ROOM_STATUSES.RESERVED, ROOM_STATUSES.OCCUPIED];
@@ -17,16 +18,23 @@ async function markRoomsHere(sale) {
   const saleId = String(sale._id);
   const counts = ['completed', 'credit'].includes(sale.status) && sale.subStatus !== 'void';
   const today = getLagosDayKey();
+  const rooms = counts ? sale.items.filter(isRoomProduct) : [];
+  const checkOutTime = rooms.length ? await checkOutTimeOf({ Store }) : '';
   const taken = [];
-  for (const item of counts ? sale.items.filter(isRoomProduct) : []) {
+  for (const item of rooms) {
     const details = getRoomReservationDetails(item);
     const from = details.checkInAt ? getLagosDayKey(new Date(details.checkInAt)) : today;
     const until = details.checkOutAt ? getLagosDayKey(new Date(details.checkOutAt)) : '';
     // A payment for a stay the desk already has, or for other days, changes nothing about the room now
     if (details.bookingId || from > today || until <= today) continue;
-    taken.push(String(item.productId || item.id));
-    await Product.updateOne(
-      { _id: item.productId || item.id, $or: [{ roomStatus: { $nin: TAKEN } }, { 'currentBooking.sourceTransactionId': saleId }] },
+    // A flat takes the rooms inside it with it
+    const roomId = String(item.productId || item.id);
+    const flat = await Product.findOne({ _id: roomId }).select('flatRooms').lean();
+    const group = [roomId, ...(flat?.flatRooms || []).map(String)];
+    if (await Product.exists({ _id: { $in: group }, roomStatus: { $in: TAKEN }, 'currentBooking.sourceTransactionId': { $ne: saleId } })) continue;
+    taken.push(...group);
+    await Product.updateMany(
+      { _id: { $in: group } },
       {
         $set: {
           roomStatus: details.arrived ? ROOM_STATUSES.OCCUPIED : ROOM_STATUSES.RESERVED,
@@ -35,7 +43,7 @@ async function markRoomsHere(sale) {
             guestName: details.guestName,
             guestPhone: details.guestPhone,
             checkInAt: new Date(details.checkInAt || Date.now()),
-            checkOutAt: new Date(`${until}T12:00:00.000+01:00`),
+            checkOutAt: leavingTime(until, checkOutTime),
             notes: details.notes,
             sourceTransactionId: saleId,
             sourceTransactionStatus: String(sale.status),

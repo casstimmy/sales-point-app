@@ -16,12 +16,15 @@
  *   check-out      stayId or roomId; leaveUnpaid and reason for a manager
  *   answer         stayId, status "confirmed" (roomId to choose the room) or "cancelled"
  *   stay           stayId or roomId: the stay as it is now, before taking a payment
+ *   check-out-time time "HH:MM", for an admin
  */
 import { mongooseConnect } from "@/src/lib/mongoose";
 import { sanitizeBody } from "@/src/lib/apiValidation";
 import { getHotelModels } from "@/src/lib/hotelModels";
-import { HotelError, checkRoom, doAtDesk, getHotelLocation, loadBoard } from "@/src/lib/hotelDesk";
+import { HotelError, checkRoom, doAtDesk, loadBoard } from "@/src/lib/hotelDesk";
 import { sendStayEmail } from "@/src/lib/hotelEmail";
+import { getHotelLocation } from "@/src/lib/hotelStays";
+import { normalizeStaffRole } from "@/src/lib/posPermissions";
 import { requireSessionStaff } from "@/src/lib/staffSession";
 
 const EMAIL_NOTES = {
@@ -44,13 +47,14 @@ export default async function handler(req, res) {
     if (!location) throw new HotelError(400, "There's no Hotel location set up. Ask an admin.");
     if (body.locationId && String(body.locationId) !== location._id) throw new HotelError(403, `This is done at the ${location.name} till.`);
     // Who may let a guest leave without paying: the staff who may refund a sale
-    const staff = { name: session.name, isManager: Boolean(session.posPermissions?.refundAccess) };
+    const staff = { name: session.name, isManager: Boolean(session.posPermissions?.refundAccess), isAdmin: normalizeStaffRole(session.role) === "admin" };
+    const rights = { isManager: staff.isManager, isAdmin: staff.isAdmin };
 
     if (req.method === "GET" && body.check) {
       const reason = await checkRoom(models, { roomId: body.check, from: body.from, to: body.to, exceptId: body.except });
       return res.status(200).json({ success: true, reason });
     }
-    if (req.method === "GET") return res.status(200).json({ success: true, isManager: staff.isManager, ...(await loadBoard(models)) });
+    if (req.method === "GET") return res.status(200).json({ success: true, ...rights, ...(await loadBoard(models)) });
 
     const { message, tellGuest, stay, stayId } = await doAtDesk(models, body.action, body, staff);
     models.afterChange?.();
@@ -60,7 +64,7 @@ export default async function handler(req, res) {
       message: `${message}${emailNote}`,
       stay,
       stayId,
-      board: { isManager: staff.isManager, ...(await loadBoard(models)) },
+      board: { ...rights, ...(await loadBoard(models)) },
     });
   } catch (error) {
     if (error instanceof HotelError) return res.status(error.status).json({ success: false, message: error.message, ...error.details });

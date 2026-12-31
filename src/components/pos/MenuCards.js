@@ -221,6 +221,7 @@ export function ProductCard({ product, look, online = true, onClick }) {
 
 const ROOM_STATES = {
   available: { label: "Free", badge: "bg-emerald-100 text-emerald-900" },
+  part: { label: "Part taken", badge: "bg-amber-200 text-amber-950", edge: "border-amber-400" },
   reserved: { label: "Held", badge: "bg-amber-200 text-amber-950", edge: "border-amber-400" },
   occupied: { label: "In use", badge: "bg-cyan-700 text-white", edge: "border-cyan-600" },
   overdue: { label: "Late to leave", badge: "bg-red-600 text-white", edge: "border-red-500" },
@@ -234,15 +235,18 @@ const roomDates = (room) => {
 };
 
 const roomBar = (room) => {
-  if (room.stay?.dueNights > 0) return [`Owes ${naira(room.stay.due)}`, "bg-red-600"];
+  if (room.takenWithFlat) return [`With ${room.flat.name}`, "bg-gray-600"];
+  if (room.stay?.owes) return [room.stay.due > 0 ? `Owes ${naira(room.stay.due)}` : "Not paid", "bg-red-600"];
   return room.stay || room.paidBefore ? ["Paid", "bg-emerald-700"] : ["No payment recorded", "bg-gray-600"];
 };
 
 /** room: the room at the hotel desk, with its guest. Without it (offline), only whether it is taken. */
 export function RoomCard({ product, room, look, online = true, onClick }) {
   const status = room?.status || normalizeRoomStatus(product.roomStatus);
-  const state = ROOM_STATES[status === "occupied" && room?.overdue ? "overdue" : status];
+  const partTaken = status === "available" && (room || product).takenInside?.length > 0;
+  const state = ROOM_STATES[partTaken ? "part" : status === "occupied" && room?.overdue ? "overdue" : status];
   const [bar, barClass] = room?.guest ? roomBar(room) : [naira(room?.price ?? product.salePriceIncTax), PRICE_BAR];
+  const flatNote = room?.isFlat ? `Whole flat, ${room.inside.length} ${room.inside.length === 1 ? "room" : "rooms"}` : room?.flat && !room.takenWithFlat ? `In ${room.flat.name}` : "";
   return (
     <Card
       onClick={onClick}
@@ -254,8 +258,9 @@ export function RoomCard({ product, room, look, online = true, onClick }) {
       bar={bar}
       barClass={barClass}
     >
-      {(room?.guest || room?.next) && (
+      {(room?.guest || room?.next || flatNote) && (
         <span className="block w-full border-t border-gray-100 px-2 py-1 text-left leading-tight text-gray-700 scaled-xs">
+          {flatNote && <span className="block truncate text-gray-600">{flatNote}</span>}
           {room.guest && (
             <>
               <span className="block truncate font-bold text-gray-900">{room.guest.name || "Name not entered"}</span>

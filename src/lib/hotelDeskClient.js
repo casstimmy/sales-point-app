@@ -36,15 +36,18 @@ export async function whyRoomIsTaken({ roomId, from, to }) {
   }
 }
 
-/** Nights already paid for on this till whose sales are still waiting to be sent, by stay. */
-export async function unsentNights() {
-  const nights = {};
+/** What was already paid on this till in sales still waiting to be sent, by stay: { value, amount }. */
+export async function unsentPayments() {
+  const byStay = {};
   for (const sale of await getPendingTransactions()) {
     if (!["completed", "credit"].includes(sale.status)) continue;
     for (const item of sale.items || []) {
       const stayId = item.reservationDetails?.bookingId;
-      if (stayId) nights[stayId] = (nights[stayId] || 0) + (Number(item.quantity ?? item.qty) || 0);
+      if (!stayId) continue;
+      const value = (Number(item.quantity ?? item.qty) || 0) * (Number(item.price) || 0);
+      const so = byStay[stayId] || { value: 0, amount: 0 };
+      byStay[stayId] = { value: so.value + value, amount: so.amount + (Number(item.netTotal ?? value) || 0) };
     }
   }
-  return nights;
+  return byStay;
 }

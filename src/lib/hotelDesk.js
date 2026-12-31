@@ -2,25 +2,30 @@
  * The Hotel's front desk on the till: who is in each room, and checking guests in and out, reserving,
  * changing dates and answering website requests. Used by /api/hotel/desk.
  *
- * Money is taken only by selling the room on MENU ("Take payment" puts the unpaid nights in the
- * cart); src/lib/hotelStays.js then puts that sale on the stay.
+ * Money is taken only by selling the room on MENU ("Take payment" puts what is paid now, all of the
+ * balance or part of it, in the cart); src/lib/hotelStays.js then puts that sale on the stay.
  */
 import { getLagosDayKey, shiftDay, toMoney, toObjectId } from "@/src/lib/bakery";
 import {
   atomically,
   closeFinishedStays,
   freeRoomsOf,
+  getHotelLocation,
   isDayKey,
+  isFlat,
   isInside,
+  lagosKey,
+  leavingTime,
   lockRoom,
   nightsBetween,
-  roomFor,
   stayDate,
   stayIdOf,
   stayKey,
   stayMoney,
   takeRoom,
+  withFlat,
 } from "@/src/lib/hotelStays";
+import { isClockTime } from "@/src/lib/roomReservations";
 
 const PAST_DAYS_SHOWN = 14;
 
@@ -36,7 +41,8 @@ const refuse = (message, status = 409, details = {}) => {
 };
 
 const text = (value, max = 200) => (typeof value === "string" ? value.trim().slice(0, max) : "");
-const lagosKey = (date) => (date ? getLagosDayKey(new Date(date)) : "");
+const isTaken = (room) => ["reserved", "occupied"].includes(room.roomStatus);
+const naira = (value) => `₦${toMoney(value).toLocaleString("en-NG")}`;
 const day = (key) => new Date(`${key}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 const nightsText = (count) => `${count} ${count === 1 ? "night" : "nights"}`;
 const whole = (value, fallback, max = 99) => {
@@ -44,19 +50,6 @@ const whole = (value, fallback, max = 99) => {
   return Number.isFinite(number) && number >= 0 ? Math.min(max, number) : fallback;
 };
 
-/** The Hotel location. Same rule as the inventory app (pickScopeLocation "hotel"). */
-export async function getHotelLocation({ Store }) {
-  const store = await Store.findOne({ "locations.0": { $exists: true } })
-    .select("locations._id locations.name locations.publicSite")
-    .lean();
-  const locations = store?.locations || [];
-  const named = (location) => String(location.name || "").trim().toLowerCase();
-  const location =
-    locations.find((entry) => named(entry) === "hotel") ||
-    locations.find((entry) => named(entry).includes("hotel")) ||
-    locations.find((entry) => entry.publicSite === "hotel");
-  return location ? { _id: String(location._id), name: location.name } : null;
-}
 
 /* ------------------------------------------------------------------ the board */
 
@@ -76,8 +69,9 @@ async function unsentPayments({ LocalTransaction }) {
       const stayId = item.reservationDetails?.bookingId;
       if (!stayId) continue;
       const nights = Number(item.qty ?? item.quantity) || 0;
-      const amount = Number(item.netTotal ?? nights * (Number(item.price) || 0)) || 0;
-      byStay.set(stayId, [...(byStay.get(stayId) || []), { saleId: String(sale._id), nights, amount }]);
+      const value = nights * (Number(item.price) || 0);
+      const amount = Number(item.netTotal ?? value) || 0;
+      byStay.set(stayId, [...(byStay.get(stayId) || []), { saleId: String(sale._id), nights, value, amount }]);
     }
   }
   return byStay;
@@ -107,14 +101,13 @@ const describeStay = (stay, roomPrice) => ({
   ...stayMoney(stay, roomPrice),
 });
 
-
 /** A stay's room: the one it is linked to, else (older website bookings) the one with its name. */
 const isFor = (stay, room) =>
   stay.roomProduct ? String(stay.roomProduct) === String(room._id) : String(stay.roomName || "").trim().toLowerCase() === room.name.trim().toLowerCase();
 
 const findRooms = ({ Product }) =>
   Product.find({ productType: "room", isArchived: { $ne: true } })
-    .select("name category salePriceIncTax roomStatus currentBooking images")
+    .select("name category salePriceIncTax roomStatus currentBooking images flatRooms")
     .sort({ name: 1 })
     .collation({ locale: "en", numericOrdering: true })
     .lean();
@@ -122,7 +115,8 @@ const findRooms = ({ Product }) =>
 export async function loadBoard(models) {
   await closeFinishedStays(models);
   const today = getLagosDayKey();
-  const [rooms, foundStays, unsent] = await Promise.all([
+  const [location, rooms, foundStays, unsent] = await Promise.all([
+    getHotelLocation(models),
     findRooms(models),
     models.HotelBooking.find({ status: { $in: ["requested", "confirmed"] }, checkOutDate: { $gte: stayDate(shiftDay(today, -PAST_DAYS_SHOWN)) } })
       .sort({ checkInDate: 1, createdAt: 1 })
@@ -139,17 +133,31 @@ export async function loadBoard(models) {
   }
 
   const isDue = (stay) => stay.status === "confirmed" && !stay.arrivedAt && stayKey(stay.checkInDate) <= today && stayKey(stay.checkOutDate) > today;
+  const byRoomId = new Map(rooms.map((room) => [String(room._id), room]));
+  const insideOf = (flat) => (flat.flatRooms || []).map((id) => byRoomId.get(String(id))).filter(Boolean);
+  const flatOf = new Map(rooms.flatMap((flat) => insideOf(flat).map((room) => [String(room._id), flat])));
+  const named = (room) => ({ _id: String(room._id), name: room.name });
+  const holding = new Set(rooms.map(stayIdOf).filter(Boolean));
   const inside = new Set();
   const board = rooms.map((room) => {
-    const taken = ["reserved", "occupied"].includes(room.roomStatus);
+    const flat = flatOf.get(String(room._id));
+    const taken = isTaken(room);
     const booking = (taken && room.currentBooking) || {};
     // A room booked from today is that guest's, though it isn't marked until somebody sells or fills it
-    const stay = taken ? byId.get(stayIdOf(room)) : stays.find((entry) => isDue(entry) && isFor(entry, room));
+    const stay = taken ? byId.get(stayIdOf(room)) : stays.find((entry) => isDue(entry) && (isFor(entry, room) || (flat && isFor(entry, flat))));
     const status = taken ? room.roomStatus : stay ? "reserved" : "available";
     if (stay && status === "occupied") inside.add(String(stay._id));
     const checkOut = stay ? stayKey(stay.checkOutDate) : lagosKey(booking.checkOutAt);
-    const next = stays.find((entry) => entry !== stay && entry.status === "confirmed" && stayKey(entry.checkOutDate) > today && isFor(entry, room));
+    // Whoever has the room or its flat next, or a room inside it (its guest today is in takenInside)
+    const isNext = (entry) =>
+      !holding.has(String(entry._id)) && ([room, flat].some((one) => one && isFor(entry, one)) || (!isDue(entry) && insideOf(room).some((one) => isFor(entry, one))));
+    const next = stays.find((entry) => entry !== stay && entry.status === "confirmed" && stayKey(entry.checkOutDate) > today && isNext(entry));
     return {
+      isFlat: isFlat(room),
+      inside: insideOf(room).map(named),
+      // The flat this room is in, and whether its guest has the whole flat
+      flat: flat ? named(flat) : null,
+      takenWithFlat: Boolean(flat && stay && isFor(stay, flat)),
       _id: String(room._id),
       name: room.name,
       category: room.category || "",
@@ -175,10 +183,15 @@ export async function loadBoard(models) {
     };
   });
 
+  // The rooms that keep a free flat from being let whole
+  const boardById = new Map(board.map((room) => [room._id, room]));
+  for (const room of board) room.takenInside = room.status === "available" ? room.inside.filter((one) => boardById.get(one._id).guest).map((one) => one.name) : [];
+
   const priceOf = (stay) => rooms.find((room) => isFor(stay, room))?.salePriceIncTax || 0;
   const waiting = stays.filter((stay) => !inside.has(String(stay._id))).map((stay) => describeStay(stay, priceOf(stay)));
   return {
     today,
+    checkOutTime: location?.checkOutTime,
     rooms: board,
     arrivals: waiting.filter((stay) => stay.status === "confirmed" && stay.checkIn <= today && stay.checkOut > today),
     requests: waiting.filter((stay) => stay.status === "requested"),
@@ -190,9 +203,14 @@ export async function loadBoard(models) {
 
 /* ------------------------------------------------------------------ is the room free */
 
-/** Why a room can't be had for these nights, or "" when it can. */
+/**
+ * Why a room can't be had for these nights, or "" when it can. A flat needs all its rooms, and a room
+ * needs nobody to have its whole flat. room: as lockRoom() or withFlat() gives it.
+ */
 async function whyTaken(models, room, from, to, exceptId, session) {
   if (to <= from) return "";
+  const needed = [room.flat, room, ...room.inside].filter(Boolean);
+  const nameOf = (one) => (room.inside.includes(one) ? `${one.name} in ${room.name}` : one.name);
   const stays = await models.HotelBooking.find({
     status: "confirmed",
     checkInDate: { $lt: stayDate(to) },
@@ -202,25 +220,30 @@ async function whyTaken(models, room, from, to, exceptId, session) {
     .select("roomProduct roomName guestName checkInDate checkOutDate")
     .session(session || null)
     .lean();
-  const clash = stays.find((stay) => isFor(stay, room));
-  if (clash) return `${room.name} is booked for ${clash.guestName} from ${day(stayKey(clash.checkInDate))} to ${day(stayKey(clash.checkOutDate))}.`;
-
-  if (!["reserved", "occupied"].includes(room.roomStatus) || (exceptId && stayIdOf(room) === String(exceptId))) return "";
-  const booking = room.currentBooking || {};
-  const until = lagosKey(booking.checkOutAt);
-  const guest = booking.guestName || "a guest";
-  // Whoever is in it now still is, whatever their dates say, until they are checked out
-  if (from <= getLagosDayKey()) {
-    return room.roomStatus === "occupied" ? `${guest} is still in ${room.name}. Check them out first.` : `${room.name} is being held for ${guest}.`;
+  for (const one of needed) {
+    const clash = stays.find((stay) => isFor(stay, one));
+    if (clash) return `${nameOf(one)} is booked for ${clash.guestName} from ${day(stayKey(clash.checkInDate))} to ${day(stayKey(clash.checkOutDate))}.`;
   }
-  return !until || until > from ? `${room.name} is taken by ${guest}${until ? ` until ${day(until)}` : ""}.` : "";
+
+  for (const one of needed) {
+    if (!isTaken(one) || (exceptId && stayIdOf(one) === String(exceptId))) continue;
+    const booking = one.currentBooking || {};
+    const until = lagosKey(booking.checkOutAt);
+    const guest = booking.guestName || "A guest";
+    // Whoever is in it now still is, whatever their dates say, until they are checked out
+    if (from <= getLagosDayKey()) {
+      return one.roomStatus === "occupied" ? `${guest} is still in ${nameOf(one)}. Check them out first.` : `${nameOf(one)} is being held for ${guest}.`;
+    }
+    if (!until || until > from) return `${nameOf(one)} is taken by ${guest}${until ? ` until ${day(until)}` : ""}.`;
+  }
+  return "";
 }
 
 export async function checkRoom(models, { roomId, from, to, exceptId }) {
   if (!toObjectId(roomId) || !isDayKey(from) || !isDayKey(to) || to <= from) refuse("Choose a room and its dates.", 400);
-  const room = await models.Product.findOne({ _id: toObjectId(roomId), productType: "room" }).select("name roomStatus currentBooking").lean();
+  const room = await models.Product.findOne({ _id: toObjectId(roomId), productType: "room" }).select("name roomStatus currentBooking flatRooms").lean();
   if (!room) refuse("That room wasn't found.", 404);
-  return whyTaken(models, room, from, to, exceptId);
+  return whyTaken(models, await withFlat(models, room), from, to, exceptId);
 }
 
 /* ------------------------------------------------------------------ actions */
@@ -231,6 +254,12 @@ const roomOrRefuse = async (models, roomId, session) =>
 const freeOrRefuse = async (...args) => {
   const reason = await whyTaken(...args);
   if (reason) refuse(reason);
+};
+
+/** A guest who took a whole flat can't be moved into one room at the flat's price, nor the other way. */
+const sameKindOrRefuse = (before, room) => {
+  if (!before || isFlat(before) === isFlat(room)) return;
+  refuse(isFlat(before) ? `They have the whole of ${before.name}. Choose another flat.` : `${room.name} is a whole flat. Choose a single room.`);
 };
 
 const guestFrom = (body) => {
@@ -254,7 +283,7 @@ async function openStay({ HotelBooking }, stayId, session) {
  * before stays were kept, gets a record here, with what they paid.
  */
 async function stayInRoom(models, room, session) {
-  if (!["reserved", "occupied"].includes(room.roomStatus)) refuse(`${room.name} is free. Refresh to see it.`);
+  if (!isTaken(room)) refuse(`${room.name} is free. Refresh to see it.`);
   if (stayIdOf(room)) return openStay(models, stayIdOf(room), session);
 
   const booking = room.currentBooking || {};
@@ -291,6 +320,7 @@ async function stayInRoom(models, room, session) {
                 {
                   saleId: source,
                   nights,
+                  value: toMoney(rate * nights),
                   amount: toMoney(line?.netTotal ?? rate * quantity),
                   at: sale?.createdAt || booking.checkInAt || null,
                   staffName: sale?.staffName || "",
@@ -305,7 +335,7 @@ async function stayInRoom(models, room, session) {
   );
   await takeRoom(models, stay, room.roomStatus, session, [source]);
   // The room as read above now carries this stay
-  Object.assign(room, roomFor(stay, room.roomStatus));
+  Object.assign(room, await lockRoom(models, room._id, session));
   return stay.toObject();
 }
 
@@ -364,6 +394,7 @@ async function arrive(models, body, session) {
   }
   stay = stay || (await stayInRoom(models, room, session));
   if (stayIdOf(room) === String(stay._id) && room.roomStatus === "occupied") refuse(`${stay.guestName} is already checked in.`);
+  if (stay.roomProduct && String(stay.roomProduct) !== String(room._id)) sameKindOrRefuse(await lockRoom(models, stay.roomProduct, session), room);
 
   const checkIn = stayKey(stay.checkInDate);
   const checkOut = stayKey(stay.checkOutDate);
@@ -389,7 +420,10 @@ async function stayFor(models, body, session) {
     return { stay, room: stay.roomProduct ? await lockRoom(models, stay.roomProduct, session) : null };
   }
   const room = await roomOrRefuse(models, body.roomId, session);
-  return { stay: await stayInRoom(models, room, session), room };
+  const stay = await stayInRoom(models, room, session);
+  // A room taken with its whole flat: the stay is the flat's
+  const theirs = String(stay.roomProduct) === String(room._id) ? room : await lockRoom(models, stay.roomProduct, session);
+  return { stay, room: theirs || room };
 }
 
 async function changeDates(models, body, session) {
@@ -403,7 +437,8 @@ async function changeDates(models, body, session) {
   if (checkOut < today) refuse("The leaving date can't be in the past.", 400);
   const nights = nightsBetween(checkIn, checkOut);
   const money = stayMoney(withUnsent(stay, await unsentPayments(models)), room?.salePriceIncTax);
-  if (nights < money.paidNights) refuse(`${nightsText(money.paidNights)} are already paid for. Refund the sale first to make the stay shorter.`);
+  const settledNights = money.rate > 0 ? Math.ceil((money.settled - 1) / money.rate) : 0;
+  if (nights < settledNights) refuse(`${naira(money.settled)} is already paid. Refund the sale first to make the stay shorter than ${nightsText(settledNights)}.`);
   if (room) await freeOrRefuse(models, room, inside ? today : checkIn, checkOut, stay._id, session);
 
   const saved = await saveStay(
@@ -414,7 +449,7 @@ async function changeDates(models, body, session) {
       checkOutDate: stayDate(checkOut),
       nights,
       roomRate: money.rate,
-      totalAmount: toMoney(money.paid + (nights - money.paidNights) * money.rate),
+      totalAmount: toMoney(money.paid + Math.max(0, nights * money.rate - money.settled)),
       datesChanged: true,
     },
     session
@@ -422,7 +457,9 @@ async function changeDates(models, body, session) {
   // The room is held from the day they are due, and says when they leave
   if (room && checkIn <= today) await takeRoom(models, saved, inside ? "occupied" : "reserved", session);
   else await freeRoomsOf(models, saved, session);
-  return { message: `${saved.guestName}: ${day(checkIn)} to ${day(checkOut)}, ${nightsText(nights)}.`, stayId: String(saved._id) };
+  const longer = checkIn === stayKey(stay.checkInDate) && checkOut > stayKey(stay.checkOutDate);
+  const message = longer ? `${saved.guestName} now stays until ${day(checkOut)}, ${nightsText(nights)} in all.` : `${saved.guestName}: ${day(checkIn)} to ${day(checkOut)}, ${nightsText(nights)}.`;
+  return { message, stayId: String(saved._id) };
 }
 
 async function moveRoom(models, body, session) {
@@ -430,6 +467,7 @@ async function moveRoom(models, body, session) {
   const inside = isInside(stay, before);
   const room = await roomOrRefuse(models, body.roomId, session);
   if (String(stay.roomProduct) === String(room._id)) refuse(`${stay.guestName} already has ${room.name}.`);
+  sameKindOrRefuse(before, room);
   const today = getLagosDayKey();
   const from = inside ? today : stayKey(stay.checkInDate);
   await freeOrRefuse(models, room, from, stayKey(stay.checkOutDate), stay._id, session);
@@ -442,7 +480,7 @@ async function moveRoom(models, body, session) {
 
 /**
  * The guest leaves: the room is free and the stay is completed. Leaving early means paying only for
- * the nights stayed. Nights not paid for need a manager, and a reason.
+ * the nights stayed. Leaving with a balance not paid needs a manager, and a reason.
  */
 async function checkOut(models, body, session, staff) {
   const today = getLagosDayKey();
@@ -450,14 +488,14 @@ async function checkOut(models, body, session, staff) {
   if (!isInside(stay, room)) refuse(`${stay.guestName} hasn't been checked in. Cancel the reservation instead.`);
   const checkIn = stayKey(stay.checkInDate);
   const early = today < stayKey(stay.checkOutDate);
-  const money = stayMoney(withUnsent(stay, await unsentPayments(models)), room?.salePriceIncTax);
+  const withPayments = withUnsent(stay, await unsentPayments(models));
+  const money = stayMoney(withPayments, room?.salePriceIncTax);
   const nights = early ? Math.max(1, nightsBetween(checkIn, today)) : money.nights;
-  const unpaid = Math.max(0, nights - money.paidNights);
+  const unpaid = stayMoney({ ...withPayments, nights, roomRate: money.rate });
   const reason = text(body.reason, 300);
-  if (unpaid > 0 && !(body.leaveUnpaid && staff.isManager && reason)) {
-    const amount = `₦${toMoney(unpaid * money.rate).toLocaleString("en-NG")}`;
-    const next = staff.isManager ? "Take the payment first, or say why they are leaving without paying." : "Take the payment first, or ask a manager.";
-    refuse(`${stay.guestName} still has to pay ${amount} for ${nightsText(unpaid)}. ${next}`, 402, early ? { leavesOn: shiftDay(checkIn, nights) } : {});
+  if (unpaid.owes && !(body.leaveUnpaid && staff.isManager && reason)) {
+    const next = staff.isManager ? "Take the balance first, or say why they are leaving without paying it." : "Take the balance first, or ask a manager.";
+    refuse(`${stay.guestName} still has to pay ${naira(unpaid.due)}. ${next}`, 402, early ? { leavesOn: shiftDay(checkIn, nights) } : {});
   }
   const saved = await saveStay(
     models,
@@ -467,9 +505,9 @@ async function checkOut(models, body, session, staff) {
       completedAt: new Date(),
       nights,
       roomRate: money.rate,
-      totalAmount: toMoney(money.paid + unpaid * money.rate),
+      totalAmount: toMoney(money.paid + unpaid.due),
       ...(early ? { checkOutDate: stayDate(shiftDay(checkIn, nights)) } : {}),
-      ...(unpaid ? { unpaidReason: `${reason} (${staff.name})` } : {}),
+      ...(unpaid.owes ? { unpaidReason: `${reason} (${staff.name})` } : {}),
     },
     session
   );
@@ -519,6 +557,27 @@ async function readStay(models, body, session) {
   return { message: "", stay: described };
 }
 
+/** Sets the time guests leave by, also for the guests who have rooms now. Admins only. */
+async function setCheckOutTime(models, body, session, staff) {
+  if (!staff.isAdmin) refuse("Only an admin can change the check-out time.", 403);
+  const { time } = body;
+  if (!isClockTime(time)) refuse("Choose a time.", 400);
+  const { _id } = await getHotelLocation(models);
+  await models.Store.updateOne({ "locations._id": toObjectId(_id) }, { $set: { "locations.$.checkOutTime": time } }, { session });
+  const taken = await models.Product.find({ productType: "room", roomStatus: { $in: ["reserved", "occupied"] }, "currentBooking.checkOutAt": { $ne: null } })
+    .select("currentBooking")
+    .session(session)
+    .lean();
+  for (const { _id: roomId, currentBooking } of taken) {
+    await models.Product.updateOne(
+      { _id: roomId, "currentBooking.checkOutAt": currentBooking.checkOutAt },
+      { $set: { "currentBooking.checkOutAt": leavingTime(lagosKey(currentBooking.checkOutAt), time) } },
+      { session }
+    );
+  }
+  return { message: "Check-out time saved." };
+}
+
 const ACTIONS = {
   "check-in": (models, body, session) => takeGuest(models, body, session, true),
   reserve: (models, body, session) => takeGuest(models, body, session, false),
@@ -528,9 +587,10 @@ const ACTIONS = {
   "check-out": checkOut,
   answer,
   stay: readStay,
+  "check-out-time": setCheckOutTime,
 };
 
-/** Does one thing at the desk. staff: { name, isManager }. */
+/** Does one thing at the desk. staff: { name, isManager, isAdmin }. */
 export async function doAtDesk(models, action, body, staff) {
   const run = Object.prototype.hasOwnProperty.call(ACTIONS, action) ? ACTIONS[action] : refuse("Unknown action.", 400);
   return atomically(models, (session) => run(models, body, session, staff));

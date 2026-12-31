@@ -44,7 +44,7 @@ export default async function handler(req, res) {
     }
 
     let products = await Product.find(query)
-      .select("_id name category salePriceIncTax quantity images description locations isChildProduct parentProduct packType qtyPerPack childSalePrice productType roomStatus currentBooking")
+      .select("_id name category salePriceIncTax quantity images description locations isChildProduct parentProduct packType qtyPerPack childSalePrice productType roomStatus currentBooking flatRooms")
       .lean();
 
     // Filter by location in JavaScript (more reliable than $or with mixed data)
@@ -105,6 +105,17 @@ export default async function handler(req, res) {
         if (parent && parent.qtyPerPack > 0) {
           child.quantity = parent.quantity * parent.qtyPerPack;
         }
+      }
+    }
+
+    // A flat can't be let whole while somebody has one of its rooms: says which ones are taken
+    const flats = products.filter((p) => p.flatRooms?.length);
+    if (flats.length > 0) {
+      const takenRooms = await Product.find({ _id: { $in: flats.flatMap((p) => p.flatRooms) }, isArchived: { $ne: true }, roomStatus: { $in: ["reserved", "occupied"] } })
+        .select("name")
+        .lean();
+      for (const flat of flats) {
+        flat.takenInside = takenRooms.filter((room) => flat.flatRooms.some((id) => String(id) === String(room._id))).map((room) => room.name);
       }
     }
 

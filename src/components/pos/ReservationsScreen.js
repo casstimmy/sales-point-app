@@ -4,8 +4,8 @@
  */
 import { useEffect } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCalendarPlus, faRotate, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
-import { nightsText, shortDay } from "../../lib/dayKeys";
+import { faCalendarPlus, faClock, faRotate, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
+import { nightsText, shortDay, timeText } from "../../lib/dayKeys";
 import { showPhone } from "../common/TouchFields";
 import { Button, naira, useHotelDesk } from "./HotelDesk";
 
@@ -24,8 +24,9 @@ function StayRow({ stay, note, children }) {
             showPhone(stay.phone),
             people(stay.adults + stay.children),
             stay.arrivalTime && `arriving ${stay.arrivalTime}`,
+            stay.settled > 0 && stay.due > 0 && `${naira(stay.paid)} paid`,
             // Without a room there's no price yet
-            stay.due > 0 ? `${naira(stay.due)} to pay` : stay.dueNights > 0 ? "not paid yet" : "paid",
+            stay.due > 0 ? `${naira(stay.due)} to pay` : stay.owes ? "not paid yet" : "paid",
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -69,7 +70,7 @@ export default function ReservationsScreen() {
     </Button>
   );
   const payButton = (stay) =>
-    stay.dueNights > 0 &&
+    stay.owes &&
     stay.roomId && (
       <Button look="pay" disabled={busy} onClick={() => desk.takePayment({ stayId: stay._id })}>
         Take payment
@@ -81,7 +82,7 @@ export default function ReservationsScreen() {
     </Button>
   );
   const cancelButton = (stay, label = "Cancel") =>
-    !(stay.paidNights > 0) && (
+    !(stay.settled > 0) && (
       <Button look="danger" disabled={busy} onClick={() => desk.cancelStay(stay)}>
         {label}
       </Button>
@@ -90,8 +91,17 @@ export default function ReservationsScreen() {
   return (
     <div className="flex h-full min-h-0 flex-col bg-gray-50">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 py-3 shadow-sm">
-        <h2 className="text-lg font-bold text-gray-900">Reservations</h2>
+        <div>
+          <h2 className="text-lg font-bold text-gray-900">Reservations</h2>
+          {board && <p className="text-sm text-gray-700">Guests leave by {timeText(board.checkOutTime)}</p>}
+        </div>
         <div className="flex flex-wrap gap-2">
+          {board?.isAdmin && (
+            <Button disabled={busy} onClick={desk.changeCheckOutTime}>
+              <FontAwesomeIcon icon={faClock} className="mr-2 h-4 w-4" />
+              Check-out time
+            </Button>
+          )}
           <Button look="main" disabled={!board} onClick={desk.reserveRoom}>
             <FontAwesomeIcon icon={faCalendarPlus} className="mr-2 h-4 w-4" />
             Reserve a room

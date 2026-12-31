@@ -15,6 +15,10 @@ function toIsoString(value) {
   return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
 }
 
+/** When guests leave, unless an admin sets another time. HH:MM, Lagos time. */
+export const DEFAULT_CHECK_OUT_TIME = "12:00";
+export const isClockTime = (value) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value || ""));
+
 export function normalizeRoomStatus(value) {
   const normalized = asTrimmedString(value).toLowerCase();
   if (normalized === ROOM_STATUSES.RESERVED) return ROOM_STATUSES.RESERVED;
@@ -48,11 +52,14 @@ export function getRoomReservationDetails(entity = {}) {
     bookingId: asTrimmedString(source.bookingId),
     // The guest is taking the room now, not coming later
     arrived: source.arrived === true,
+    // The price of a night, and what is left to pay after this payment (0 when it is all paid)
+    rate: Math.max(0, Number(source.rate) || 0),
+    balance: Math.max(0, Number(source.balance) || 0),
   };
 }
 
 /** The guest and dates a room carries in the cart, from date keys (YYYY-MM-DD). */
-export function toReservationDetails({ guestName, phone, checkIn, checkOut, notes, adults, bookingId, arrived }) {
+export function toReservationDetails({ guestName, phone, checkIn, checkOut, notes, adults, bookingId, arrived, rate, balance }) {
   return {
     guestName,
     guestPhone: phone || "",
@@ -62,12 +69,26 @@ export function toReservationDetails({ guestName, phone, checkIn, checkOut, note
     adults: adults || 1,
     bookingId: bookingId || "",
     arrived: Boolean(arrived),
+    rate: rate || 0,
+    balance: balance || 0,
   };
 }
 
+/** How many nights an amount pays for at this rate, or 0 when it isn't a number of whole nights. */
+export function wholeNights(amount, rate) {
+  const nights = rate > 0 ? Math.round(amount / rate) : 0;
+  return Math.abs(nights * rate - amount) < 1 ? nights : 0;
+}
+
+/** How an amount towards a stay goes on a sale: by the night when it is whole nights, else as one amount. */
+export function roomCharge(amount, rate) {
+  const nights = wholeNights(amount, rate);
+  return nights ? { price: rate, quantity: nights } : { price: amount, quantity: 1 };
+}
+
 /**
- * Nights in a room booking, which is the quantity the room is sold at: its price is for one night.
- * The day of leaving isn't a night. 0 when the booking has no dates.
+ * Nights in a room booking, which is the quantity a room paid in full is sold at: its price is for one
+ * night. The day of leaving isn't a night. 0 when the booking has no dates.
  */
 export function getRoomNights(entity = {}) {
   const { checkInAt, checkOutAt } = getRoomReservationDetails(entity);

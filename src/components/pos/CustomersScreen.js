@@ -23,6 +23,7 @@ import {
   faPercent,
 } from '@fortawesome/free-solid-svg-icons';
 import { useCart } from '../../context/CartContext';
+import { useStaff } from '../../context/StaffContext';
 import { showToast } from '../common/Toast';
 import { describePromotion, pickPromotionForCustomer } from '../../lib/promotionRules';
 
@@ -42,6 +43,8 @@ const CUSTOMER_TYPE_COLORS = {
 
 export default function CustomersScreen({ onNavigateToMenu }) {
   const { activeCart, setCustomer, clearCustomer } = useCart();
+  const { location } = useStaff();
+  const locationId = String(location?._id || '');
   const [customers, setCustomers] = useState([]);
   const [promotions, setPromotions] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
@@ -61,16 +64,20 @@ export default function CustomersScreen({ onNavigateToMenu }) {
   const [adding, setAdding] = useState(false);
   const promotionsRequestRef = useRef(null);
 
-  // Fetch customers and promotions on mount
+  // Fetch promotions on mount
   useEffect(() => {
-    fetchCustomers();
     loadPromotions();
   }, []);
+
+  // This location's customers, and those who belong to every location
+  useEffect(() => {
+    fetchCustomers();
+  }, [locationId]);
 
   const fetchCustomers = async () => {
     try {
       setLoading(true);
-      const response = await fetch('/api/customers');
+      const response = await fetch(`/api/customers?locationId=${encodeURIComponent(locationId)}`);
       if (response.ok) {
         const data = await response.json();
         setCustomers(Array.isArray(data) ? data : data.data || []);
@@ -160,7 +167,7 @@ export default function CustomersScreen({ onNavigateToMenu }) {
       const response = await fetch('/api/customers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({ ...formData, locationId }),
       });
 
       if (response.ok) {

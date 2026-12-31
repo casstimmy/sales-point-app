@@ -8,7 +8,7 @@ import AlphaKeyboardModal from "./AlphaKeyboardModal";
 import NumKeypad from "./NumKeypad";
 
 const fieldClass = "w-full rounded-xl border border-neutral-300 !px-3 !py-2.5 text-base outline-none transition focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100";
-const digitsOf = (value) => String(value || "").replace(/\D/g, "").slice(0, 11);
+const digitsOf = (value, max = 11) => String(value || "").replace(/\D/g, "").slice(0, max);
 
 /** 08012345678 as 0801 234 5678 */
 export const showPhone = (value) => {
@@ -54,10 +54,11 @@ export function TextField({ label, value, onChange, placeholder = "", lines = 1 
   );
 }
 
-export function PhoneField({ label, value, onChange }) {
+/** Digits typed on a keypad. value: only the digits; show: how they read. */
+function DigitsField({ label, value, onChange, show, max, placeholder, hint }) {
   const [open, setOpen] = useState(false);
   const press = (event) => {
-    if (/^\d$/.test(event.key)) onChange(digitsOf(value + event.key));
+    if (/^\d$/.test(event.key)) onChange(digitsOf(value + event.key, max));
     else if (event.key === "Backspace") onChange(value.slice(0, -1));
     else if (event.key === "Enter" || event.key === "Escape") setOpen(false);
     else return;
@@ -67,7 +68,7 @@ export function PhoneField({ label, value, onChange }) {
   return (
     <>
       <Field label={label}>
-        <input readOnly value={showPhone(value)} placeholder="0801 234 5678" onClick={() => setOpen(true)} className={`${fieldClass} cursor-pointer`} />
+        <input readOnly value={show(value)} placeholder={placeholder} onClick={() => setOpen(true)} className={`${fieldClass} cursor-pointer`} />
       </Field>
       {open &&
         createPortal(
@@ -75,7 +76,7 @@ export function PhoneField({ label, value, onChange }) {
           <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
             <div className="border-b border-neutral-200 bg-gradient-to-r from-cyan-700 to-cyan-800 px-4 py-3 text-base font-bold text-white">{label}</div>
             <div className="space-y-4 p-4">
-              <NumKeypad value={value} displayValue={showPhone(value)} onChange={(next) => onChange(digitsOf(next))} placeholder="Phone number" />
+              <NumKeypad value={value} displayValue={show(value)} onChange={(next) => onChange(digitsOf(next, max))} placeholder={hint} />
               <button type="button" onClick={() => setOpen(false)} className="w-full rounded-lg bg-cyan-600 py-3 text-base font-bold text-white hover:bg-cyan-700">
                 Done
               </button>
@@ -85,6 +86,32 @@ export function PhoneField({ label, value, onChange }) {
         document.body
       )}
     </>
+  );
+}
+
+export const PhoneField = (props) => <DigitsField {...props} show={showPhone} max={11} placeholder="0801 234 5678" hint="Phone number" />;
+
+/** An amount in whole naira, as its digits. */
+export const MoneyField = ({ hint = "Amount", ...props }) => (
+  <DigitsField {...props} show={(value) => (value ? `₦${Number(value).toLocaleString("en-NG")}` : "")} max={9} placeholder="₦0" hint={hint} />
+);
+
+/** One of a few choices, side by side. options: [value, label][] */
+export function Choice({ label, options, value, onChange }) {
+  return (
+    <div role="group" aria-label={label} className="grid auto-cols-fr grid-flow-col gap-1 rounded-xl bg-neutral-100 p-1">
+      {options.map(([option, text]) => (
+        <button
+          key={text}
+          type="button"
+          aria-pressed={value === option}
+          onClick={() => onChange(option)}
+          className={`rounded-lg px-2 py-2.5 text-base font-semibold ${value === option ? "bg-white text-cyan-800 shadow" : "text-neutral-600"}`}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
   );
 }
 

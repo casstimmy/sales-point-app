@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import { normalizePosPermissions } from "@/src/lib/posPermissions";
 import { setDeviceCookie, setSessionCookie } from "@/src/lib/sessionAuth";
 import { sanitizeString } from "@/src/lib/apiValidation";
+import { assignedLocation, worksAt } from "@/src/lib/staffLocation";
 
 const sendError = (res, status, code, message, details = {}) =>
   res.status(status).json({
@@ -150,6 +151,16 @@ export default async function handler(req, res) {
             name: loc?.name,
           })),
         }
+      );
+    }
+
+    // Staff sign in where they work. (Resuming a till that is already open names no location.)
+    if (locationData && !worksAt(staffMember, locationData._id, activeLocations)) {
+      return sendError(
+        res,
+        403,
+        "WRONG_LOCATION",
+        `${staffMember.name} works at ${assignedLocation(staffMember, activeLocations).name}. Choose that location, or ask an admin to change it in the inventory app.`
       );
     }
 

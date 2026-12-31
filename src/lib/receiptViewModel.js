@@ -1,4 +1,4 @@
-import { getRoomReservationDateRange, isRoomProduct } from './roomReservations';
+import { getRoomReservationDateRange, getRoomReservationDetails, isRoomProduct } from './roomReservations';
 
 const DEFAULT_COMPANY_NAME = 'Store';
 const DEFAULT_RECEIPT_MESSAGE = '';
@@ -88,11 +88,12 @@ const getItemUnitPrice = (item) => {
   return getLineTotal(item) / quantity;
 };
 
-/** A room's name with the nights it was paid for, so the guest has the dates on their receipt. */
+/** A room's name with the nights it was paid for, and what is still to pay when only part was. */
 const getItemName = (item) => {
   const name = cleanString(item?.name || item?.productName || item?.description || 'Item');
-  const dates = isRoomProduct(item) ? getRoomReservationDateRange(item) : '';
-  return dates ? `${name}, ${dates}` : name;
+  if (!isRoomProduct(item)) return name;
+  const { balance } = getRoomReservationDetails(item);
+  return [name, getRoomReservationDateRange(item), balance > 0 && `part payment, ${formatReceiptNairaCompact(balance)} left to pay`].filter(Boolean).join(', ');
 };
 
 const getAdjustmentAmount = (transaction, keys = []) => {
@@ -242,6 +243,8 @@ export function buildReceiptViewModel(transaction = {}, settings = {}) {
   const contactLine = [storePhone ? `Tel: ${storePhone}` : '', website, email].filter(Boolean).join(' • ');
   const receiptId = cleanString(transaction.receiptNumber) || receiptNumberOf(transaction);
   const isUnpaid = paymentStatus === 'UNPAID';
+  // A room paid for in part: "PAID" would tell the guest there is nothing left to pay
+  const isPartPaid = !isUnpaid && rawItems.some((item) => isRoomProduct(item) && getRoomReservationDetails(item).balance > 0);
   // A receipt printed before payment (e.g. PRINT from the cart) has no payment to show
   const tenderPayments = isUnpaid
     ? []
@@ -262,7 +265,7 @@ export function buildReceiptViewModel(transaction = {}, settings = {}) {
     dateTime: formatReceiptDateTime(transaction.createdAt || transaction.timestamp || transaction.completedAt),
     receiptId,
     staffName: cleanString(transaction.staffName || transaction.staff?.name || 'POS Staff'),
-    status: paymentStatus,
+    status: isPartPaid ? 'PART PAID' : paymentStatus,
     fontSize: normalizeReceiptFontSize(settings.fontSize),
     fontFamily: cleanString(settings.fontFamily) || 'Arial',
     fontWeight: normalizeReceiptFontWeight(settings.fontWeight),
@@ -278,7 +281,8 @@ export function buildReceiptViewModel(transaction = {}, settings = {}) {
     change: isUnpaid ? 0 : change,
     tenderPayments: tenderPayments.map((payment) => ({
       name: cleanString(payment?.tenderName || payment?.name || transaction.tenderType || 'CASH'),
-      amount: toNumber(payment?.amount, total),
+      // What was handed over. The server keeps `amount` as the part that paid for the sale
+      amount: toNumber(payment?.tendered ?? payment?.amount, total),
     })),
     qrUrl: cleanString(settings.qrUrl),
     qrImageSrc: getQrImageSrc(settings),

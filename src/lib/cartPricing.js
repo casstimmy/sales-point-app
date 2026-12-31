@@ -57,6 +57,9 @@ export function priceCart(cart = {}) {
     const lineDiscount = Math.min(Math.max(0, wholeNaira(item.discount)), gross);
     const afterLineDiscount = gross - lineDiscount;
     const promoApplies = Boolean(promotion) && doesPromotionApplyToItem(promotion, item);
+    // A payment towards a stay counts for the nights it pays for, so paying in parts gives the same discount
+    const room = isRoomProduct(item) ? getRoomReservationDetails(item) : null;
+    const units = room?.rate > 0 ? gross / room.rate : quantity;
 
     let promoAdjustment = 0;
     if (promoApplies && promoValue > 0) {
@@ -64,7 +67,7 @@ export function priceCart(cart = {}) {
       if (promotion.discountType === "PERCENTAGE") {
         amount = wholeNaira((afterLineDiscount * promoValue) / 100);
       } else if (promotion.discountType === "FIXED" && promotion.fixedAmountApplyMode !== "TOTAL") {
-        amount = wholeNaira(promoValue * quantity);
+        amount = wholeNaira(promoValue * units);
       }
       promoAdjustment = isIncrease ? amount : -Math.min(amount, afterLineDiscount);
     }
@@ -76,16 +79,19 @@ export function priceCart(cart = {}) {
       gross,
       lineDiscount,
       promoApplies,
+      isPart: room?.balance > 0,
       promoAdjustment,
       lineTotal: afterLineDiscount + promoAdjustment,
     };
   });
 
-  // FIXED + TOTAL promotions apply once to the order, against the lines they cover.
+  // FIXED + TOTAL promotions apply once to the order, against the lines they cover. For a room paid
+  // in parts that is with the last part.
   let orderPromoAdjustment = 0;
   if (promotion && promotion.discountType === "FIXED" && promotion.fixedAmountApplyMode === "TOTAL" && promoValue > 0) {
-    const qualifyingTotal = lines.filter((line) => line.promoApplies).reduce((sum, line) => sum + line.lineTotal, 0);
-    if (lines.some((line) => line.promoApplies)) {
+    const qualifying = lines.filter((line) => line.promoApplies && !line.isPart);
+    const qualifyingTotal = qualifying.reduce((sum, line) => sum + line.lineTotal, 0);
+    if (qualifying.length > 0) {
       orderPromoAdjustment = isIncrease ? wholeNaira(promoValue) : -Math.min(wholeNaira(promoValue), qualifyingTotal);
     }
   }

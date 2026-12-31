@@ -306,7 +306,7 @@ export function CartProvider({ children }) {
                 name: product.name,
                 category: product.category,
                 price: product.price,
-                quantity: getRoomNights(product) || 1,
+                quantity: product.quantity || getRoomNights(product) || 1,
                 notes: roomReservationDetails?.notes || item.notes || '',
                 productType: product.productType,
                 roomStatus: product.roomStatus || item.roomStatus || 'available',
@@ -328,8 +328,8 @@ export function CartProvider({ children }) {
             name: product.name,
             category: product.category,
             price: product.price,
-            // A room is charged for each night of the stay
-            quantity: (isRoom && getRoomNights(product)) || 1,
+            // A room is charged for each night of the stay, unless only part is paid now
+            quantity: (isRoom && (product.quantity || getRoomNights(product))) || 1,
             discount: 0,
             notes: roomReservationDetails?.notes || '',
             productType: product.productType || 'standard',
@@ -351,18 +351,8 @@ export function CartProvider({ children }) {
 
   const updateQuantity = useCallback((itemId, quantity) => {
     setState(prev => {
-      const targetItem = prev.activeCart.items.find(item => item.id === itemId);
-      if (isRoomProduct(targetItem)) {
-        return {
-          ...prev,
-          activeCart: {
-            ...prev.activeCart,
-            items: prev.activeCart.items.map(item =>
-              item.id === itemId ? { ...item, quantity: getRoomNights(item) || 1 } : item
-            ),
-          },
-        };
-      }
+      // A room's quantity comes from its stay, not from the cart
+      if (isRoomProduct(prev.activeCart.items.find(item => item.id === itemId))) return prev;
 
       if (quantity <= 0) {
         return {

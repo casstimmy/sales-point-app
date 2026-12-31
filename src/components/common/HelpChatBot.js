@@ -45,6 +45,12 @@ const getBotReply = (question) => {
     };
   }
 
+  if (/\b(room|rooms|hotel|flat|guest|check.?in|check.?out|extend|reservation|reservations|part payment|balance|deposit)\b/.test(q)) {
+    return {
+      text: "Hotel rooms (Hotel till):\n\u2022 Let a room: MENU > Rooms, tap a free room, enter the guest and nights, then Add to sale. Choose \u2018Pay part now\u2019 to take only part of the money\n\u2022 Balance: the room\u2019s card shows what is owed. Tap it, then Take payment. The guest can\u2019t be checked out until it is paid, unless a manager allows it\n\u2022 Extend a stay: tap the room, then Extend stay\n\u2022 Whole flat: the flat has its own card and price, and takes every room in it. While one of its rooms is taken, only the other rooms can be let\n\u2022 Reservations and website requests: the RESERVATIONS tab\n\u2022 Check-out time: an admin changes it in RESERVATIONS",
+    };
+  }
+
   if (q.includes("printer") || q.includes("thermal") || q.includes("paper")) {
     return {
       text: "Printer setup, in SETTINGS > Open Printer Settings:\n\u2022 Paper: Automatic, 80 mm or 58 mm roll\n\u2022 Margins: raise the side where words are cut off\n\u2022 Preview: show the receipt before it prints, or not\n\u2022 Print test receipt: tries your choices before you save them\n\nOn a web till, choose the receipt printer once in the browser\u2019s print window. The Windows till finds its own printer, and prints without a window.",
@@ -59,7 +65,7 @@ const getBotReply = (question) => {
 
   if (q.includes("login") || q.includes("log in") || q.includes("sign in")) {
     return {
-      text: "To log in:\n1. Select your Store\n2. Select your Location from the dropdown\n3. Click your name in the Staff cards\n4. Enter your 4-digit passcode on the number pad\n5. Click LOGIN\n\nIf offline, cached data is used and PIN validation is skipped.",
+      text: "To log in:\n1. Select your Store\n2. Tap your Location\n3. Tap your name in the Staff cards (only the staff of that location show)\n4. Enter your 4-digit passcode on the number pad\n5. Click LOGIN\n\nIf offline, cached data is used and PIN validation is skipped.",
     };
   }
 
@@ -125,7 +131,7 @@ const getBotReply = (question) => {
 
   if (q.includes("customer")) {
     return {
-      text: "Customer features:\n\u2022 Go to the CUSTOMERS tab to browse or search customers\n\u2022 Select a customer to link them to the current transaction\n\u2022 Customers with active promotions get automatic discounts\n\u2022 Customer types: Regular, VIP, New, Bulk Buyer, etc.",
+      text: "Customer features:\n\u2022 Go to the CUSTOMERS tab to browse or search customers of this location\n\u2022 Select a customer to link them to the current transaction\n\u2022 Customers with active promotions get automatic discounts\n\u2022 Customer types: Regular, VIP, New, Bulk Buyer, etc.",
     };
   }
 

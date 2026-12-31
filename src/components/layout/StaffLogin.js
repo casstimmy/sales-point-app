@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { getOfflinePinErrorMessage, refreshOfflineCredentials, verifyOfflinePin } from "../../lib/offlinePin";
 import { useRouter } from "next/router";
 import Image from "next/image";
@@ -20,6 +20,7 @@ import {
 import { normalizeStaffList, normalizeStaffMember } from "@/src/lib/posPermissions";
 import { getUiSettings } from "@/src/lib/uiSettings";
 import { primePosBootstrapFromCache, primePosBootstrapFromLiveData } from "@/src/lib/posBootstrap";
+import { worksAt } from "@/src/lib/staffLocation";
 
 const normalizeLocationToken = (value) => String(value || "").trim().toLowerCase();
 
@@ -121,35 +122,11 @@ export default function StaffLogin() {
     return normalized === "staff" || normalized === "lower staff";
   }, []);
 
-  const isNonAdminRole = useCallback((role) => {
-    const normalized = String(role || "").trim().toLowerCase();
-    return normalized !== "admin";
-  }, []);
-
-  const resolveStaffLocationId = useCallback((member) => {
-    if (!member) return "";
-    const directId = member.locationId?.toString?.() || member.locationId || "";
-    const directLocation = directId
-      ? locations.find((loc) => getLocationTokens(loc).includes(normalizeLocationToken(directId)))
-      : null;
-    if (directLocation) {
-      return getLocationId(directLocation);
-    }
-
-    if (member.locationName) {
-      const matched = locations.find((loc) => loc.name === member.locationName);
-      if (matched?._id) return String(matched._id);
-    }
-
-    if (member.location) {
-      const matched = locations.find(
-        (loc) => String(loc._id) === String(member.location) || loc.name === member.location
-      );
-      if (matched?._id) return String(matched._id);
-    }
-
-    return "";
-  }, [locations]);
+  // Only the staff who work at the chosen location, and admins
+  const staffHere = useMemo(
+    () => staff.filter((member) => worksAt(member, selectedLocation, locations)),
+    [staff, selectedLocation, locations]
+  );
 
   const runWithTimeout = async (promise, ms = 8000) => {
     let timeoutId;
@@ -1129,16 +1106,6 @@ export default function StaffLogin() {
     return () => window.removeEventListener("keypress", handleKeyPress);
   }, [handleKeyPress]);
 
-  useEffect(() => {
-    if (!selectedStaff) return;
-    const member = staff.find((item) => String(item._id) === String(selectedStaff));
-    if (!member || !isNonAdminRole(member.role)) return;
-
-    const assignedLocationId = resolveStaffLocationId(member);
-    if (assignedLocationId && assignedLocationId !== selectedLocation) {
-      setSelectedLocation(assignedLocationId);
-    }
-  }, [selectedStaff, staff, selectedLocation, isNonAdminRole, resolveStaffLocationId]);
 
   // Handle refresh of store/location data
   const handleRefreshData = async () => {
@@ -1545,23 +1512,15 @@ export default function StaffLogin() {
                 <div>
                   <p className="text-white font-semibold text-xs mb-2">SELECT STAFF</p>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2 max-h-[60vh] overflow-y-auto">
-                    {staff.length === 0 ? (
-                      <div className="text-white text-center py-4 bg-cyan-800 rounded-lg text-sm col-span-full">
-                        No staff available
+                    {staffHere.length === 0 ? (
+                      <div className="text-white text-center px-3 py-4 bg-cyan-800 rounded-lg text-sm col-span-full">
+                        {staff.length === 0 ? "No staff available" : "No staff work at this location. An admin can choose where staff work in the inventory app."}
                       </div>
                     ) : (
-                      staff.map((member) => (
+                      staffHere.map((member) => (
                         <button
                           key={member._id}
-                          onClick={() => {
-                            setSelectedStaff(member._id);
-                            if (isNonAdminRole(member.role)) {
-                              const assignedLocationId = resolveStaffLocationId(member);
-                              if (assignedLocationId) {
-                                setSelectedLocation(assignedLocationId);
-                              }
-                            }
-                          }}
+                          onClick={() => setSelectedStaff(member._id)}
                           className={`p-3 rounded-lg text-center font-semibold transition flex flex-col items-center gap-1 ${
                             selectedStaff === member._id
                               ? "bg-yellow-400 text-cyan-900 ring-2 ring-yellow-300 shadow-lg"
@@ -1581,15 +1540,6 @@ export default function StaffLogin() {
                               ? "bg-cyan-600 text-white"
                               : "bg-cyan-900/40 text-cyan-200"
                           }`}>{member.role || 'Staff'}</div>
-                          {isNonAdminRole(member.role) && resolveStaffLocationId(member) && (
-                            <div className={`text-[10px] px-2 py-0.5 rounded-full ${
-                              selectedStaff === member._id
-                                ? "bg-white/80 text-cyan-900"
-                                : "bg-cyan-700 text-cyan-100"
-                            }`}>
-                              {locations.find((loc) => String(loc._id) === String(resolveStaffLocationId(member)))?.name || member.locationName || "Assigned location"}
-                            </div>
-                          )}
                         </button>
                       ))
                     )}
@@ -1709,7 +1659,7 @@ export default function StaffLogin() {
       <ClockInOutModal
         isOpen={showClockModal}
         onClose={() => setShowClockModal(false)}
-        staff={staff}
+        staff={staffHere}
         locations={locations}
         selectedLocation={selectedLocation}
       />
