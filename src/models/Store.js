@@ -45,6 +45,13 @@ const StoreSchema = new mongoose.Schema(
     // 🔥 UPGRADED LOCATIONS
     locations: [LocationSchema],
 
+    // Set when an admin gives each location its own stock (src/lib/locationStock.js)
+    separateStock: {
+      since: { type: Date },
+      mainLocationId: { type: mongoose.Schema.Types.ObjectId },
+      by: { type: String },
+    },
+
     // 📋 Receipt Settings
     companyDisplayName: { type: String, default: "" },
     taxNumber: { type: String, default: "" },

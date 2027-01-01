@@ -16,18 +16,20 @@
  * deriveChildQty(productId):
  *   Recalculates child qty from parent. Use after any non-sale qty change.
  *
- * updateInventoryForSale and reverseInventoryForRefund accept optional { session, Product } so the
+ * updateInventoryForSale and reverseInventoryForRefund take { rules, locationId } to say which
+ * location's stock moves (src/lib/locationStock.js), and accept { session, Product } so the
  * desktop app's sync can apply a till's stock changes to the cloud database, inside the same MongoDB
  * transaction as the sale (src/lib/sync/cloudApply.js). Without them the app's own Product model is used.
  */
 
 import Product from "@/src/models/Product";
 import { isRoomProduct } from "@/src/lib/roomReservations";
+import { stockChange } from "@/src/lib/locationStock";
 
 const isChildUnit = (product) =>
   Boolean(product && product.isChildProduct && product.parentProduct && product.packType !== "pack");
 
-async function applyInventoryChange(items, sign, { session = null, Product: ProductModel = Product } = {}) {
+async function applyInventoryChange(items, sign, { session = null, Product: ProductModel = Product, rules = null, locationId = null } = {}) {
   if (!items || items.length === 0) return;
 
   const validItems = items.filter(i => i.productId && Number(i.qty) && !isRoomProduct(i));
@@ -62,7 +64,7 @@ async function applyInventoryChange(items, sign, { session = null, Product: Prod
   for (const item of directChanges) {
     const result = await ProductModel.findByIdAndUpdate(
       item.productId,
-      { $inc: { quantity: sign * Number(item.qty) } },
+      { $inc: stockChange(rules, locationId, sign * Number(item.qty)) },
       { new: true, session }
     );
     if (result) {
@@ -77,7 +79,7 @@ async function applyInventoryChange(items, sign, { session = null, Product: Prod
       const packs = totalUnits / parent.qtyPerPack;
       const updated = await ProductModel.findByIdAndUpdate(
         parentId,
-        { $inc: { quantity: sign * packs } },
+        { $inc: stockChange(rules, locationId, sign * packs) },
         { new: true, session }
       );
       console.log(`📦 Parent ${parentId}: ${sign < 0 ? "-" : "+"}${packs} packs (${totalUnits} units), now ${updated?.quantity}`);

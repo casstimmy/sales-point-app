@@ -20,6 +20,7 @@ import { cleanupOldTransactions } from '../../lib/indexedDBCleanup';
 import AlphaKeyboardModal from '../common/AlphaKeyboardModal';
 import { useUiSettings } from '../../hooks/useUiSettings';
 import { isRoomProduct } from '../../lib/roomReservations';
+import { atLocation } from '../../lib/locationStock';
 import { RoomsSummary, useHotelDesk } from './HotelDesk';
 import { CardGrid, CategoryCard, ProductCard, RoomCard } from './MenuCards';
 
@@ -735,7 +736,9 @@ export default function MenuScreen() {
   // What the chosen category, or the search, shows
   const searched = appliedSearch.toLowerCase();
   const matches = (product) => product.name.toLowerCase().includes(searched) || product.description?.toLowerCase().includes(searched);
-  const shownProducts = appliedSearch ? (allProducts.length > 0 ? allProducts : products).filter(matches) : products;
+  const chosenProducts = appliedSearch ? (allProducts.length > 0 ? allProducts : products).filter(matches) : products;
+  // With the stock and price of the location this till is at
+  const shownProducts = chosenProducts.map((product) => atLocation(product, location?._id));
 
   // Rooms are on show: bring their guests up to date
   const showsRooms = !showPaymentPanel && hotel.atHotel && shownProducts.some(isRoomProduct);

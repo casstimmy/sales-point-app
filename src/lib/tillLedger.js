@@ -13,7 +13,9 @@ import mongoose from 'mongoose';
 import Till from '@/src/models/Till';
 import EndOfDayReport from '@/src/models/EndOfDayReport';
 import { Transaction } from '@/src/models/Transactions';
+import Store from '@/src/models/Store';
 import { updateInventoryForSale, reverseInventoryForRefund } from '@/src/lib/syncPackQty';
+import { loadStockRules, locationIdOf } from '@/src/lib/locationStock';
 import {
   buildExpectedByTender,
   findCashTenderName,
@@ -161,6 +163,12 @@ const toInventoryItems = (items = []) =>
     qty: Number(item.qty ?? item.quantity ?? 0),
   }));
 
+/** Which location's stock a sale moves: the one it was made at. */
+async function stockPlaceOf(sale, StoreModel = Store) {
+  const rules = await loadStockRules(StoreModel);
+  return { rules, locationId: locationIdOf(rules, sale.locationId, sale.location) };
+}
+
 /**
  * Deducts stock for a sale exactly once. The flag is claimed atomically before
  * stock moves, so concurrent retries cannot both deduct.
@@ -172,12 +180,12 @@ export async function applySaleInventoryOnce(transactionId, items) {
   const claimed = await Transaction.findOneAndUpdate(
     { _id: id, inventoryUpdated: { $ne: true } },
     { $set: { inventoryUpdated: true, inventoryRestockedAt: null } },
-    { projection: { _id: 1 } }
+    { projection: { locationId: 1, location: 1 } }
   );
   if (!claimed) return false;
 
   try {
-    await updateInventoryForSale(toInventoryItems(items));
+    await updateInventoryForSale(toInventoryItems(items), await stockPlaceOf(claimed));
     return true;
   } catch (error) {
     await Transaction.updateOne({ _id: id }, { $set: { inventoryUpdated: false } });
@@ -193,12 +201,12 @@ export async function restockSaleInventoryOnce(transactionId, items) {
   const claimed = await Transaction.findOneAndUpdate(
     { _id: id, inventoryUpdated: true },
     { $set: { inventoryUpdated: false, inventoryRestockedAt: new Date() } },
-    { projection: { _id: 1 } }
+    { projection: { locationId: 1, location: 1 } }
   );
   if (!claimed) return false;
 
   try {
-    await reverseInventoryForRefund(toInventoryItems(items));
+    await reverseInventoryForRefund(toInventoryItems(items), await stockPlaceOf(claimed));
     return true;
   } catch (error) {
     await Transaction.updateOne({ _id: id }, { $set: { inventoryUpdated: true, inventoryRestockedAt: null } });

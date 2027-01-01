@@ -206,7 +206,8 @@ export async function loadRecentProductions(models, location, { today = getLagos
 }
 
 /**
- * Changes stock inside the given database transaction.
+ * Changes stock inside the given database transaction. The bakery works from the Warehouse, which has
+ * whatever part of quantity no other location holds (src/lib/locationStock.js).
  * changes: [{ productId, units }] with units signed (+ adds, - removes).
  * A single unit of a pack product changes the parent pack (6 of a 12-pack = 0.5),
  * the same as till sales do. Returns the ids to pass to syncDerivedQuantities()
