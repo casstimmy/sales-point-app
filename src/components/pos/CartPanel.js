@@ -61,6 +61,7 @@ import { cartLook } from "../../lib/cardLook";
 import { useUiSettings } from "../../hooks/useUiSettings";
 import AdjustFloatModal from "./AdjustFloatModal";
 import NumKeypad from "../common/NumKeypad";
+import { keyStyles } from "../common/keypadStyles";
 import { showToast } from "../common/Toast";
 import {
   getRoomReservationDateRange,
@@ -1022,11 +1023,11 @@ export default function CartPanel({ onPay }) {
                     // Selected Item View - Expanded with primary background
                     <div
                       ref={selectedItemRef}
-                      className="bg-primary-500 text-white"
+                      className="bg-primary-700 text-white"
                     >
                       {/* Item Header with Price Info - All on one line */}
                       <div 
-                        className="px-3 py-[calc(0.75rem*var(--size))] border-b border-primary-600 cursor-pointer hover:bg-primary-600 transition-colors"
+                        className="px-3 py-[calc(0.75rem*var(--size))] border-b border-primary-800 cursor-pointer hover:bg-primary-800 transition-colors"
                         onClick={() => setSelectedItemId(null)}
                       >
                         <div className="grid grid-cols-3 gap-2 items-center">
@@ -1036,10 +1037,10 @@ export default function CartPanel({ onPay }) {
                             </div>
                           </div>
                           <div className="col-span-1 text-center">
-                            <div className="opacity-80 scaled-xs">EACH</div>
+                            <div className="scaled-xs">EACH</div>
                             {hasPromoAdjustment ? (
                               <div>
-                                <div className="scaled-xs line-through opacity-70">
+                                <div className="scaled-xs line-through opacity-90">
                                   ₦{Math.round(item.price).toLocaleString()}
                                 </div>
                                 <div className="font-bold scaled-sm">
@@ -1053,14 +1054,14 @@ export default function CartPanel({ onPay }) {
                             )}
                           </div>
                           <div className="col-span-1 text-right">
-                            <div className="opacity-80 scaled-xs">TOTAL</div>
+                            <div className="scaled-xs">TOTAL</div>
                             <div className="font-bold scaled-sm">
                               ₦{Math.round(itemTotal).toLocaleString()}
                             </div>
                           </div>
                         </div>
                         {(hasPromoAdjustment || line.lineDiscount > 0) && (
-                          <div className="mt-2 scaled-xs text-blue-100 font-semibold">
+                          <div className="mt-2 scaled-xs text-white font-semibold">
                             {hasPromoAdjustment && (
                               <span>
                                 {activeCart.appliedPromotion?.name}: {describePromotion(activeCart.appliedPromotion)}
@@ -1114,7 +1115,8 @@ export default function CartPanel({ onPay }) {
                                     Math.max(1, item.quantity - 1),
                                   );
                                 }}
-                                className="w-[calc(2.25rem*var(--size))] h-[calc(2.25rem*var(--size))] flex items-center justify-center rounded-lg bg-white text-primary-600 font-bold transition-colors duration-base hover:bg-neutral-100"
+                                aria-label="One less"
+                                className="w-[calc(2.25rem*var(--size))] h-[calc(2.25rem*var(--size))] flex items-center justify-center rounded-lg bg-white text-primary-800 font-bold transition-colors duration-base hover:bg-neutral-100"
                               >
                                 <FontAwesomeIcon
                                   icon={faMinus}
@@ -1126,7 +1128,7 @@ export default function CartPanel({ onPay }) {
                                   e.stopPropagation();
                                   openQtyEditor(item);
                                 }}
-                                className="text-center w-14 rounded-lg border border-white/30 bg-white/10 hover:bg-white/20 transition py-1"
+                                className="text-center w-14 rounded-lg border-2 border-white bg-primary-900 hover:bg-primary-800 transition py-1"
                               >
                                 <div className="scaled-2xl font-bold">
                                   {item.quantity}
@@ -1137,7 +1139,8 @@ export default function CartPanel({ onPay }) {
                                   e.stopPropagation();
                                   updateQuantity(item.id, item.quantity + 1);
                                 }}
-                                className="w-[calc(2.25rem*var(--size))] h-[calc(2.25rem*var(--size))] flex items-center justify-center rounded-lg bg-white text-primary-600 font-bold transition-colors duration-base hover:bg-neutral-100"
+                                aria-label="One more"
+                                className="w-[calc(2.25rem*var(--size))] h-[calc(2.25rem*var(--size))] flex items-center justify-center rounded-lg bg-white text-primary-800 font-bold transition-colors duration-base hover:bg-neutral-100"
                               >
                                 <FontAwesomeIcon
                                   icon={faPlus}
@@ -1162,7 +1165,7 @@ export default function CartPanel({ onPay }) {
                                 expandedItemId === item.id ? null : item.id,
                               );
                             }}
-                            className="flex flex-col items-center gap-0.5 px-[calc(0.5rem*var(--size))] py-[calc(0.375rem*var(--size))] bg-white text-primary-600 font-bold hover:opacity-80 transition-opacity rounded-lg scaled-xs"
+                            className="flex flex-col items-center gap-0.5 px-[calc(0.5rem*var(--size))] py-[calc(0.375rem*var(--size))] bg-white text-primary-800 font-bold hover:opacity-80 transition-opacity rounded-lg scaled-xs"
                           >
                             <FontAwesomeIcon
                               icon={faStickyNote}
@@ -1176,7 +1179,7 @@ export default function CartPanel({ onPay }) {
                               e.stopPropagation();
                               openDiscountEditor(item);
                             }}
-                            className="flex flex-col items-center gap-0.5 px-[calc(0.5rem*var(--size))] py-[calc(0.375rem*var(--size))] bg-white text-primary-600 font-bold hover:opacity-80 transition-opacity rounded-lg scaled-xs"
+                            className="flex flex-col items-center gap-0.5 px-[calc(0.5rem*var(--size))] py-[calc(0.375rem*var(--size))] bg-white text-primary-800 font-bold hover:opacity-80 transition-opacity rounded-lg scaled-xs"
                           >
                             <FontAwesomeIcon icon={faTag} className="w-3.5 h-3.5" />
                             <span>DISC</span>
@@ -1188,7 +1191,7 @@ export default function CartPanel({ onPay }) {
                               removeItem(item.id);
                               setSelectedItemId(null);
                             }}
-                            className="flex flex-col items-center gap-0.5 px-[calc(0.5rem*var(--size))] py-[calc(0.375rem*var(--size))] bg-white text-red-600 font-bold hover:opacity-80 transition-opacity rounded-lg scaled-xs"
+                            className="flex flex-col items-center gap-0.5 px-[calc(0.5rem*var(--size))] py-[calc(0.375rem*var(--size))] bg-white text-[#b91c1c] font-bold hover:opacity-80 transition-opacity rounded-lg scaled-xs"
                           >
                             <FontAwesomeIcon
                               icon={faTrashAlt}
@@ -1201,7 +1204,7 @@ export default function CartPanel({ onPay }) {
                         {/* Note Input */}
                         {expandedItemId === item.id && (
                           <div 
-                            className="pt-3 border-t border-blue-400"
+                            className="pt-3 border-t border-white/60"
                             onClick={(e) => e.stopPropagation()}
                           >
                             <input
@@ -1212,7 +1215,7 @@ export default function CartPanel({ onPay }) {
                                 setItemNotes(item.id, e.target.value)
                               }
                               onClick={(e) => e.stopPropagation()}
-                              className="w-full scaled-xs p-2 border border-blue-400 rounded bg-blue-600 text-white placeholder-blue-200 outline-none focus:ring-2 focus:ring-white"
+                              className="w-full scaled-xs p-2 border-2 border-white rounded bg-white text-neutral-900 placeholder:text-neutral-600 outline-none focus:ring-2 focus:ring-amber-400"
                             />
                           </div>
                         )}
@@ -1343,7 +1346,7 @@ export default function CartPanel({ onPay }) {
               {cartBtnSettings.hold !== false && (
               <button
                 onClick={() => holdOrder(staff, location)}
-                className={`${actionButton} bg-primary-600 hover:bg-primary-700`}
+                className={`${actionButton} bg-primary-700 hover:bg-primary-800`}
               >
                 <FontAwesomeIcon icon={faClock} className="w-5 h-5" />
                 <span>HOLD</span>
@@ -1353,7 +1356,7 @@ export default function CartPanel({ onPay }) {
               <button
                 onClick={handleCreditSale}
                 disabled={isProcessingCredit}
-                className={`${actionButton} bg-amber-500 hover:bg-amber-600 disabled:bg-neutral-300 disabled:text-neutral-500`}
+                className={`${actionButton} bg-[#b45309] hover:bg-[#92400e] disabled:bg-neutral-300 disabled:text-neutral-700`}
               >
                 <FontAwesomeIcon icon={faFileAlt} className="w-5 h-5" />
                 <span>{isProcessingCredit ? "SAVING" : "CREDIT"}</span>
@@ -1362,7 +1365,7 @@ export default function CartPanel({ onPay }) {
               {cartBtnSettings.pay !== false && (
               <button
                 onClick={handlePayment}
-                className={`${actionButton} bg-green-600 hover:bg-green-700`}
+                className={`${actionButton} bg-[#15803d] hover:bg-[#166534]`}
               >
                 <FontAwesomeIcon icon={faMoneyBill} className="w-5 h-5" />
                 <span>PAY</span>
@@ -1382,19 +1385,19 @@ export default function CartPanel({ onPay }) {
       {discountEditItem && (
         <div className="absolute inset-0 z-40 bg-black/35 flex items-end" onClick={closeDiscountEditor}>
           <div
-            className="w-full bg-gradient-to-b from-cyan-600 to-cyan-700 border-t border-cyan-300 rounded-t-2xl shadow-2xl p-3 space-y-3 max-h-[85%] overflow-y-auto"
+            className="w-full bg-primary-800 border-t-2 border-white rounded-t-2xl shadow-2xl p-3 space-y-3 max-h-[85%] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-white font-bold text-sm">Item discount</div>
-                <div className="text-cyan-100 text-xs">
+                <div className="text-white text-xs">
                   {discountEditItem.name} · line value ₦{getMaxLineDiscount(discountEditItem).toLocaleString()}
                 </div>
               </div>
               <button
                 onClick={closeDiscountEditor}
-                className="px-3 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-xs transition"
+                className={`px-3 py-2 text-xs ${keyStyles.close}`}
               >
                 CLOSE
               </button>
@@ -1411,8 +1414,9 @@ export default function CartPanel({ onPay }) {
                     setDiscountMode(option.key);
                     setDiscountDraft("");
                   }}
-                  className={`py-2 rounded-lg font-bold text-sm transition ${
-                    discountMode === option.key ? "bg-white text-cyan-700" : "bg-white/15 text-white hover:bg-white/25"
+                  aria-pressed={discountMode === option.key}
+                  className={`py-2 rounded-lg border-2 border-white font-bold text-sm transition ${
+                    discountMode === option.key ? "bg-white text-primary-900" : "bg-primary-900 text-white hover:bg-primary-700"
                   }`}
                 >
                   {option.label}
@@ -1420,7 +1424,7 @@ export default function CartPanel({ onPay }) {
               ))}
             </div>
 
-            <div className="bg-white/10 border border-cyan-300 rounded-xl p-2">
+            <div>
               <NumKeypad
                 value={discountDraft}
                 onChange={(next) => setDiscountDraft(String(next || "").replace(/[^0-9.]/g, ""))}
@@ -1440,19 +1444,19 @@ export default function CartPanel({ onPay }) {
                   setItemDiscount(discountEditItem.id, 0);
                   closeDiscountEditor();
                 }}
-                className="py-3 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-sm transition"
+                className={`py-3 text-sm ${keyStyles.clear}`}
               >
                 Remove
               </button>
               <button
                 onClick={closeDiscountEditor}
-                className="py-3 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-sm transition"
+                className={`py-3 text-sm ${keyStyles.close}`}
               >
                 Cancel
               </button>
               <button
                 onClick={() => applyDiscountDraft(discountEditItem)}
-                className="py-3 rounded-lg bg-green-500 hover:bg-green-600 text-white font-bold text-sm transition"
+                className={`py-3 text-sm ${keyStyles.confirm}`}
               >
                 Apply
               </button>
@@ -1464,23 +1468,23 @@ export default function CartPanel({ onPay }) {
       {qtyEditItem && (
         <div className="absolute inset-0 z-40 bg-black/35 flex items-end" onClick={closeQtyEditor}>
           <div
-            className="w-full bg-gradient-to-b from-cyan-600 to-cyan-700 border-t border-cyan-300 rounded-t-2xl shadow-2xl p-3 space-y-3 max-h-[78%] overflow-y-auto"
+            className="w-full bg-primary-800 border-t-2 border-white rounded-t-2xl shadow-2xl p-3 space-y-3 max-h-[78%] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-white font-bold text-sm">Enter Quantity</div>
-                <div className="text-cyan-100 text-xs">{qtyEditItem.name}</div>
+                <div className="text-white text-xs">{qtyEditItem.name}</div>
               </div>
               <button
                 onClick={closeQtyEditor}
-                className="px-3 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-xs transition"
+                className={`px-3 py-2 text-xs ${keyStyles.close}`}
               >
                 CLOSE
               </button>
             </div>
 
-            <div className="bg-white/10 border border-cyan-300 rounded-xl p-2">
+            <div>
               <NumKeypad
                 value={qtyDraft}
                 onChange={(next) => {
@@ -1494,13 +1498,13 @@ export default function CartPanel({ onPay }) {
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={closeQtyEditor}
-                className="py-3 rounded-lg bg-white/15 hover:bg-white/25 text-white font-bold text-sm transition"
+                className={`py-3 text-sm ${keyStyles.close}`}
               >
                 Cancel
               </button>
               <button
                 onClick={() => applyQtyDraft(qtyEditItem.id)}
-                className="py-3 rounded-lg bg-green-500 hover:bg-green-600 text-white font-bold text-sm transition"
+                className={`py-3 text-sm ${keyStyles.confirm}`}
               >
                 Apply Qty
               </button>

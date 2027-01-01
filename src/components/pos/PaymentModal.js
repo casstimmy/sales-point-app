@@ -18,6 +18,7 @@ import { useStaff } from '@/src/context/StaffContext';
 import { useLocationTenders } from '@/src/hooks/useLocationTenders';
 import { getUiSettings } from '@/src/lib/uiSettings';
 import { getStoreLogo } from '@/src/lib/logoCache';
+import { keyStyles, keypadDisplay, keypadTray } from '@/src/components/common/keypadStyles';
 
 const TENDER_COLOR_MAP = {
   'Cash': 'bg-green-500',
@@ -356,14 +357,15 @@ export default function PaymentModal({ total, onConfirm, onCancel, inline = fals
   const paymentContent = (
     <div className={`${inline ? 'bg-white rounded-xl border border-neutral-200 shadow-lg w-full' : 'bg-white rounded-xl shadow-2xl max-w-4xl w-full h-[calc(100vh-1rem)]'} flex flex-col overflow-hidden relative z-50 ${contentSizeClass}`}>
         {/* Header */}
-        <div className="bg-gradient-to-r from-cyan-600 to-cyan-700 text-white px-3 py-2 sm:px-4 sm:py-3 flex justify-between items-center flex-shrink-0">
+        <div className="bg-cyan-800 text-white px-3 py-2 sm:px-4 sm:py-3 flex justify-between items-center flex-shrink-0">
           <div>
             <h2 className="text-base sm:text-lg font-bold text-white">Complete Payment</h2>
-            <p className="text-cyan-100 text-[11px] sm:text-xs">Select payment method and enter amount</p>
+            <p className="text-white text-[11px] sm:text-xs">Select payment method and enter amount</p>
           </div>
           {onCancel && (
             <button
               onClick={onCancel}
+              aria-label="Close payment"
               className="hover:bg-white/20 p-1.5 rounded transition-all active:scale-95"
             >
               <FontAwesomeIcon icon={faXmark} className="w-5 h-5" />
@@ -376,32 +378,32 @@ export default function PaymentModal({ total, onConfirm, onCancel, inline = fals
           {/* Left Column: Amount Summary */}
           <div className="space-y-2">
             {/* Total Due Card */}
-            <div className="bg-gradient-to-br from-gray-50 to-gray-100 border border-gray-200 rounded-lg p-2 sm:p-3">
-              <p className="text-xs text-gray-500 font-semibold uppercase">Total Due</p>
-              <p className="text-lg sm:text-xl font-black text-gray-800">
+            <div className="bg-gray-100 border-2 border-gray-500 rounded-lg p-2 sm:p-3">
+              <p className="text-xs text-gray-700 font-bold uppercase">Total Due</p>
+              <p className="text-lg sm:text-xl font-black text-gray-900">
                 {formatNaira(total)}
               </p>
             </div>
 
             {/* Amount Paid Card */}
-            <div className={`rounded-lg p-2 sm:p-3 border ${
+            <div className={`rounded-lg p-2 sm:p-3 border-2 ${
               isPaymentComplete 
-                ? 'bg-gradient-to-br from-green-50 to-green-100 border-green-300' 
-                : 'bg-gradient-to-br from-orange-50 to-orange-100 border-orange-300'
+                ? 'bg-[#f0fdf4] border-[#15803d]' 
+                : 'bg-[#fff7ed] border-[#c2410c]'
             }`}>
-              <p className={`text-xs font-semibold uppercase ${isPaymentComplete ? 'text-green-600' : 'text-orange-600'}`}>
+              <p className={`text-xs font-bold uppercase ${isPaymentComplete ? 'text-[#166534]' : 'text-[#9a3412]'}`}>
                 Amount Paid
               </p>
-              <p className={`text-lg sm:text-xl font-black ${isPaymentComplete ? 'text-green-700' : 'text-orange-700'}`}>
+              <p className={`text-lg sm:text-xl font-black ${isPaymentComplete ? 'text-[#166534]' : 'text-[#9a3412]'}`}>
                 {formatNaira(totalPaid)}
               </p>
             </div>
 
             {/* Change Display */}
             {isPaymentComplete && (
-              <div className="bg-gradient-to-br from-cyan-50 to-cyan-100 border border-cyan-300 rounded-lg p-2 sm:p-3">
-                <p className="text-xs text-cyan-600 font-semibold uppercase">Change Due</p>
-                <p className="text-lg sm:text-xl font-black text-cyan-700">
+              <div className="bg-cyan-50 border-2 border-cyan-800 rounded-lg p-2 sm:p-3">
+                <p className="text-xs text-cyan-900 font-bold uppercase">Change Due</p>
+                <p className="text-lg sm:text-xl font-black text-cyan-900">
                   {formatNaira(change)}
                 </p>
               </div>
@@ -409,22 +411,22 @@ export default function PaymentModal({ total, onConfirm, onCancel, inline = fals
 
             {/* Remaining */}
             {!isPaymentComplete && totalPaid > 0 && (
-              <div className="bg-gradient-to-br from-red-50 to-red-100 border border-red-300 rounded-lg p-2 sm:p-3">
-                <p className="text-xs text-red-600 font-semibold uppercase">Still Needed</p>
-                <p className="text-lg sm:text-xl font-black text-red-700">
+              <div className="bg-[#fef2f2] border-2 border-[#b91c1c] rounded-lg p-2 sm:p-3">
+                <p className="text-xs text-[#991b1b] font-bold uppercase">Still Needed</p>
+                <p className="text-lg sm:text-xl font-black text-[#991b1b]">
                   {formatNaira(total - totalPaid)}
                 </p>
               </div>
             )}
 
             {/* Tenders Summary */}
-            <div className="bg-white border-2 border-gray-200 rounded-xl p-2 sm:p-3">
+            <div className="bg-white border-2 border-gray-400 rounded-xl p-2 sm:p-3">
               <div className="flex justify-between items-center mb-2">
-                <p className="text-xs font-bold text-gray-600 uppercase">Payment Breakdown</p>
+                <p className="text-xs font-bold text-gray-700 uppercase">Payment Breakdown</p>
                 {Object.values(tenders).some(v => v > 0) && (
                   <button
                     onClick={handleClearAllTenders}
-                    className="text-xs px-2 py-1 bg-orange-100 hover:bg-orange-200 text-orange-700 font-bold rounded transition-all"
+                    className="text-xs px-2.5 py-1.5 bg-[#b91c1c] hover:bg-[#991b1b] text-white font-bold rounded transition-all"
                   >
                     Clear All
                   </button>
@@ -434,15 +436,15 @@ export default function PaymentModal({ total, onConfirm, onCancel, inline = fals
                 {availableTenders.map(tender => (
                   tenders[tender.id] > 0 && (
                     <div key={tender.id} className="flex justify-between items-center text-sm">
-                      <span className="text-gray-700 font-medium">{tender.name}</span>
-                      <span className="font-bold text-cyan-700">
+                      <span className="text-gray-900 font-medium">{tender.name}</span>
+                      <span className="font-bold text-gray-900">
                         {formatNaira(tenders[tender.id])}
                       </span>
                     </div>
                   )
                 ))}
                 {Object.values(tenders).every(v => v === 0) && (
-                  <p className="text-gray-400 text-xs text-center py-2">No payments added yet</p>
+                  <p className="text-gray-600 text-xs text-center py-2">No payments added yet</p>
                 )}
               </div>
             </div>
@@ -452,7 +454,7 @@ export default function PaymentModal({ total, onConfirm, onCancel, inline = fals
           <div className="flex flex-col space-y-3">
             {/* Payment Methods */}
             <div>
-              <p className="text-xs font-bold text-gray-600 uppercase mb-2">Payment Methods</p>
+              <p className="text-xs font-bold text-gray-700 uppercase mb-2">Payment Methods</p>
               <div className="grid grid-cols-2 gap-2">
                 {availableTenders.map(tender => (
                   <button
@@ -461,14 +463,15 @@ export default function PaymentModal({ total, onConfirm, onCancel, inline = fals
                       setSelectedTender(tender.id);
                       handleClear();
                     }}
-                    className={`p-2 sm:p-3 rounded-xl font-semibold transition-all text-xs sm:text-sm active:scale-[0.98] ${
+                    aria-pressed={selectedTender === tender.id}
+                    className={`p-2 sm:p-3 rounded-xl font-semibold border-2 transition-all text-xs sm:text-sm active:scale-[0.98] ${
                       selectedTender === tender.id
-                        ? 'bg-gradient-to-br from-cyan-500 to-cyan-600 text-white shadow-lg ring-2 ring-cyan-300'
-                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200 border-2 border-gray-200'
+                        ? 'bg-cyan-800 border-cyan-900 text-white shadow-lg ring-2 ring-cyan-400'
+                        : 'bg-white text-gray-900 hover:bg-gray-100 border-gray-500'
                     }`}
                   >
                     <div className="font-bold">{tender.name}</div>
-                    <div className={`text-xs mt-0.5 ${selectedTender === tender.id ? 'text-cyan-100' : 'text-gray-500'}`}>
+                    <div className={`text-xs mt-0.5 ${selectedTender === tender.id ? 'text-white' : 'text-gray-700'}`}>
                       {formatNaira(tenders[tender.id])}
                     </div>
                   </button>
@@ -477,11 +480,11 @@ export default function PaymentModal({ total, onConfirm, onCancel, inline = fals
             </div>
 
             {/* Amount Input Display */}
-            <div className="bg-gradient-to-br from-cyan-50 to-cyan-100 border-2 border-cyan-300 rounded-xl p-3 sm:p-4">
-              <p className="text-cyan-600 text-xs font-bold uppercase mb-1">
+            <div className={`${keypadDisplay} p-3 sm:p-4`}>
+              <p className="text-gray-700 text-xs font-bold uppercase mb-1 text-left">
                 Entering for: {availableTenders.find(t => t.id === selectedTender)?.name || 'Select Method'}
               </p>
-              <p className="text-3xl sm:text-4xl font-black text-cyan-700 text-right font-mono">
+              <p className="text-3xl sm:text-4xl font-black text-gray-900 font-mono">
                 ₦{Number(displayAmount || 0).toLocaleString('en-NG')}
               </p>
             </div>
@@ -490,8 +493,8 @@ export default function PaymentModal({ total, onConfirm, onCancel, inline = fals
             {duplicateWarning && (
               <div className="bg-amber-50 border border-amber-300 rounded-lg px-3 py-2 flex items-center gap-2 animate-pulse">
                 <span className="text-amber-600 text-sm">⚠️</span>
-                <p className="text-amber-700 text-xs font-semibold flex-1">{duplicateWarning}</p>
-                <button onClick={() => setDuplicateWarning('')} className="text-amber-400 hover:text-amber-600 text-xs font-bold">✕</button>
+                <p className="text-[#78350f] text-xs font-semibold flex-1">{duplicateWarning}</p>
+                <button onClick={() => setDuplicateWarning('')} aria-label="Dismiss" className="text-[#78350f] text-xs font-bold">✕</button>
               </div>
             )}
 
@@ -506,7 +509,7 @@ export default function PaymentModal({ total, onConfirm, onCancel, inline = fals
                     setCurrentAmount(amount.toString());
                     setDisplayAmount(amount.toString());
                   }}
-                  className="py-1.5 sm:py-2 px-1 bg-gray-100 hover:bg-cyan-100 border-2 border-gray-200 hover:border-cyan-300 rounded-lg text-[10px] sm:text-xs font-bold text-gray-700 transition-all active:scale-95"
+                  className={`${keyStyles.digit} py-1.5 sm:py-2 px-1 text-xs sm:text-sm`}
                 >
                   ₦{amount >= 1000 ? `${amount / 1000}K` : amount}
                 </button>
@@ -517,7 +520,7 @@ export default function PaymentModal({ total, onConfirm, onCancel, inline = fals
                     setCurrentAmount(total.toString());
                     setDisplayAmount(total.toString());
                   }}
-                  className="py-1.5 sm:py-2 px-1 bg-cyan-100 hover:bg-cyan-200 border-2 border-cyan-300 rounded-lg text-[10px] sm:text-xs font-bold text-cyan-700 transition-all active:scale-95"
+                  className="py-1.5 sm:py-2 px-1 bg-cyan-800 hover:bg-cyan-900 border-2 border-cyan-900 rounded-lg text-xs sm:text-sm font-bold text-white transition-all active:scale-95"
                 >
                   EXACT
                 </button>
@@ -529,7 +532,7 @@ export default function PaymentModal({ total, onConfirm, onCancel, inline = fals
           <div className="flex flex-col space-y-1.5">
             {isMobile ? (
               <>
-                <p className="text-xs font-bold text-gray-600 uppercase text-center">Amount</p>
+                <p className="text-xs font-bold text-gray-700 uppercase text-center">Amount</p>
                 <input
                   type="number"
                   inputMode="decimal"
@@ -544,26 +547,26 @@ export default function PaymentModal({ total, onConfirm, onCancel, inline = fals
                     }
                   }}
                   placeholder="Enter amount"
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-cyan-200 text-sm font-semibold"
+                  className="w-full px-3 py-2 rounded-lg border-2 border-gray-500 bg-white text-gray-900 placeholder:text-gray-600 focus:outline-none focus:border-cyan-800 focus:ring-2 focus:ring-cyan-300 text-sm font-semibold"
                 />
                 <div className="space-y-1.5">
                   <button
                     onClick={handleClear}
-                    className="w-full py-2 bg-gray-200 hover:bg-gray-300 border border-gray-300 text-gray-700 rounded-lg font-bold text-xs transition-all active:scale-[0.98]"
+                    className={`w-full py-2 text-xs ${keyStyles.clear}`}
                   >
                     CLEAR
                   </button>
                   <button
                     onClick={handleAdd}
-                    className="w-full py-2.5 bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 text-white rounded-lg font-bold text-sm shadow-lg transition-all active:scale-[0.98]"
+                    className={`w-full py-2.5 text-sm shadow-lg ${keyStyles.confirm}`}
                   >
                     + ADD AMOUNT
                   </button>
                 </div>
               </>
             ) : (
-              <>
-                <p className="text-xs font-bold text-gray-600 uppercase text-center">Keypad</p>
+              <div className={`flex flex-1 flex-col gap-2 ${keypadTray}`}>
+                <p className="text-xs font-bold text-white uppercase text-center">Keypad</p>
 
                 {/* Number Grid */}
                 <div className="grid grid-cols-3 gap-1.5 flex-1">
@@ -571,7 +574,7 @@ export default function PaymentModal({ total, onConfirm, onCancel, inline = fals
                     <button
                       key={num}
                       onClick={() => handleNumberClick(num)}
-                      className={`bg-gray-100 hover:bg-gray-200 border border-gray-200 rounded-lg font-bold transition-all active:scale-95 active:bg-cyan-100 ${keypadButtonClass}`}
+                      className={`${keyStyles.digit} ${keypadButtonClass}`}
                     >
                       {num}
                     </button>
@@ -580,70 +583,71 @@ export default function PaymentModal({ total, onConfirm, onCancel, inline = fals
                   {/* Zero and Decimal */}
                   <button
                     onClick={() => handleNumberClick(0)}
-                    className={`col-span-2 bg-gray-100 hover:bg-gray-200 border border-gray-200 rounded-lg font-bold transition-all active:scale-95 ${keypadButtonClass}`}
+                    className={`col-span-2 ${keyStyles.digit} ${keypadButtonClass}`}
                   >
                     0
                   </button>
                   <button
                     onClick={handleDecimal}
-                    className={`bg-cyan-100 hover:bg-cyan-200 border border-cyan-300 text-cyan-700 rounded-lg font-bold transition-all active:scale-95 ${keypadButtonClass}`}
+                    aria-label="Point"
+                    className={`${keyStyles.digit} ${keypadButtonClass}`}
                   >
                     .
                   </button>
                 </div>
 
                 {/* Action Buttons */}
-                <div className="space-y-1.5">
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     onClick={handleBackspace}
-                    className="w-full py-2 bg-orange-100 hover:bg-orange-200 border border-orange-300 text-orange-700 rounded-lg font-bold text-xs sm:text-sm transition-all active:scale-[0.98]"
+                    className={`py-2.5 text-xs sm:text-sm ${keyStyles.erase}`}
                   >
                     ← BACK
                   </button>
                   <button
                     onClick={handleClear}
-                    className="w-full py-2 bg-gray-200 hover:bg-gray-300 border border-gray-300 text-gray-700 rounded-lg font-bold text-xs sm:text-sm transition-all active:scale-[0.98]"
+                    className={`py-2.5 text-xs sm:text-sm ${keyStyles.clear}`}
                   >
                     CLEAR
                   </button>
                   <button
                     onClick={handleAdd}
-                    className="w-full py-2.5 sm:py-3 bg-gradient-to-r from-green-500 to-green-600 hover:from-green-600 hover:to-green-700 text-white rounded-lg font-bold text-sm sm:text-base shadow-lg transition-all active:scale-[0.98]"
+                    className={`col-span-2 py-2.5 sm:py-3 text-sm sm:text-base shadow-lg ${keyStyles.confirm}`}
                   >
                     + ADD AMOUNT
                   </button>
                 </div>
-              </>
+              </div>
             )}
           </div>
         </div>
 
         {/* Footer - Action Buttons */}
-        <div className="px-3 py-2 bg-gray-100 border-t border-gray-200 grid grid-cols-2 gap-3 flex-shrink-0">
+        <div className="px-3 py-2 bg-gray-100 border-t border-gray-300 grid grid-cols-2 gap-3 flex-shrink-0">
           <button
             onClick={onCancel}
-            className="flex items-center justify-center gap-2 py-3 bg-gray-200 hover:bg-gray-300 rounded-lg transition-all active:scale-[0.98]"
+            className="flex items-center justify-center gap-2 py-3 bg-white hover:bg-gray-100 border-2 border-gray-500 rounded-lg transition-all active:scale-[0.98]"
           >
-            <div className="w-10 h-10 bg-gray-600 rounded-full flex items-center justify-center">
+            <div className="w-10 h-10 bg-gray-700 rounded-full flex items-center justify-center">
               <FontAwesomeIcon icon={faTimes} className="w-5 h-5 text-white" />
             </div>
-            <span className="text-gray-700 font-bold text-sm">Cancel</span>
+            <span className="text-gray-900 font-bold text-base">Cancel</span>
           </button>
           <button
             onClick={handleConfirm}
             disabled={!isPaymentComplete || isProcessing}
-            className={`flex items-center justify-center gap-2 py-3 rounded-lg transition-all active:scale-[0.98] ${
+            className={`flex items-center justify-center gap-2 py-3 rounded-lg border-2 transition-all ${
               isPaymentComplete && !isProcessing
-                ? 'bg-cyan-100 hover:bg-cyan-200 border border-cyan-300'
-                : 'bg-gray-100 cursor-not-allowed opacity-50 border border-gray-200'
+                ? 'bg-[#15803d] hover:bg-[#166534] border-[#166534] active:scale-[0.98]'
+                : 'bg-gray-200 cursor-not-allowed border-dashed border-gray-400'
             }`}
           >
             <div className={`w-10 h-10 rounded-full flex items-center justify-center ${
-              isPaymentComplete && !isProcessing ? 'bg-cyan-600' : 'bg-gray-400'
+              isPaymentComplete && !isProcessing ? 'bg-white' : 'bg-gray-500'
             }`}>
-              <FontAwesomeIcon icon={faCheckCircle} className="w-5 h-5 text-white" />
+              <FontAwesomeIcon icon={faCheckCircle} className={`w-5 h-5 ${isPaymentComplete && !isProcessing ? 'text-[#15803d]' : 'text-white'}`} />
             </div>
-            <span className={`font-bold text-sm ${isPaymentComplete && !isProcessing ? 'text-cyan-700' : 'text-gray-400'}`}>
+            <span className={`font-bold text-base ${isPaymentComplete && !isProcessing ? 'text-white' : 'text-gray-700'}`}>
               {isProcessing ? 'Processing...' : 'Confirm'}
             </span>
           </button>

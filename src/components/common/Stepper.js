@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faDeleteLeft, faMinus, faPlus } from "@fortawesome/free-solid-svg-icons";
+import { keyStyles } from "./keypadStyles";
 
 const toNumber = (value) => {
   const number = Number(value);
@@ -56,7 +57,7 @@ function Keypad({ value, min, max, title, hint, decimals, onSave, onClose }) {
     return () => window.removeEventListener("keydown", listen, true);
   }, []);
 
-  const keyClass = "flex h-14 items-center justify-center rounded-lg border border-gray-300 bg-white text-xl font-semibold text-gray-900 active:scale-95 active:bg-gray-100";
+  const keyClass = `flex h-14 items-center justify-center text-xl ${keyStyles.digit}`;
   return createPortal(
     <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={title} className="w-full max-w-xs overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={(event) => event.stopPropagation()}>
@@ -66,7 +67,7 @@ function Keypad({ value, min, max, title, hint, decimals, onSave, onClose }) {
         </div>
         <div className="space-y-3 p-4">
           <div className={`flex h-16 items-center justify-center rounded-lg border-2 text-4xl font-bold tabular-nums ${over ? "border-red-500 text-red-700" : "border-cyan-600 text-gray-900"}`} aria-live="polite">
-            {text || <span className="text-gray-300">0</span>}
+            {text || <span className="text-gray-500">0</span>}
           </div>
           {over && <p className="text-center text-sm font-semibold text-red-700">Only {show(max)} available</p>}
           <div className="grid grid-cols-3 gap-2">
@@ -92,15 +93,15 @@ function Keypad({ value, min, max, title, hint, decimals, onSave, onClose }) {
             </button>
           </div>
           {max !== undefined && max > 0 && (
-            <button type="button" onClick={() => { fresh.current = true; setText(String(max)); }} className="h-11 w-full rounded-lg bg-gray-100 text-sm font-semibold text-gray-800 active:scale-[0.98]">
+            <button type="button" onClick={() => { fresh.current = true; setText(String(max)); }} className="h-11 w-full rounded-lg border border-gray-500 bg-gray-100 text-sm font-semibold text-gray-900 active:scale-[0.98]">
               All {show(max)}
             </button>
           )}
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={onClose} className="h-12 rounded-lg border border-gray-300 bg-white text-base font-semibold text-gray-700">
+            <button type="button" onClick={onClose} className="h-12 rounded-lg border-2 border-gray-500 bg-white text-base font-semibold text-gray-900">
               Cancel
             </button>
-            <button type="button" onClick={save} disabled={over || under} className="h-12 rounded-lg bg-cyan-600 text-base font-bold text-white hover:bg-cyan-700 disabled:opacity-40">
+            <button type="button" onClick={save} disabled={over || under} className={`h-12 text-base ${keyStyles.confirm}`}>
               Done
             </button>
           </div>

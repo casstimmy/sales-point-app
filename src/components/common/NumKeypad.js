@@ -7,7 +7,10 @@
 
 import React from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBackspace, faTimes } from '@fortawesome/free-solid-svg-icons';
+import { faBackspace } from '@fortawesome/free-solid-svg-icons';
+import { keyStyles, keypadDisplay } from './keypadStyles';
+
+const KEY_NAMES = { CLEAR: 'Clear', BACKSPACE: 'Erase the last digit', '.': 'Point' };
 
 export default function NumKeypad({ value, onChange, placeholder = "0.00", disabled = false, displayValue }) {
   const handleKeyPress = (key) => {
@@ -30,130 +33,40 @@ export default function NumKeypad({ value, onChange, placeholder = "0.00", disab
     }
   };
 
+  const key = (label, action, style, more = "") => (
+    <button
+      key={action}
+      type="button"
+      onClick={() => handleKeyPress(action)}
+      disabled={disabled}
+      aria-label={KEY_NAMES[action]}
+      className={`${style} flex items-center justify-center px-2 py-3 text-xl ${more}`}
+    >
+      {label}
+    </button>
+  );
+  const digit = (label, more) => key(label, label, keyStyles.digit, more);
+
   return (
     <div className="space-y-3">
       {/* Display */}
-      <div className="bg-gray-100 border-2 border-gray-300 rounded-lg p-3 text-right shadow-sm">
-        <div className="text-xs text-gray-500 mb-2">{placeholder}</div>
-        <div className="text-3xl font-bold text-gray-800 truncate">
+      <div className={`${keypadDisplay} p-3`}>
+        <div className="mb-1 text-xs font-semibold text-neutral-700">{placeholder}</div>
+        <div className="truncate text-3xl font-bold tabular-nums text-neutral-900">
           {displayValue || value || '0'}
         </div>
       </div>
 
       {/* Keypad Grid */}
       <div className="grid grid-cols-4 gap-2">
-        {/* Row 1: 7 8 9 C */}
-        <button
-          onClick={() => handleKeyPress('7')}
-          disabled={disabled}
-          className="bg-white border-2 border-gray-300 hover:bg-gray-50 active:bg-gray-200 active:scale-95 disabled:opacity-50 rounded-lg py-3 px-2 font-bold text-lg transition-all duration-75 shadow-sm"
-        >
-          7
-        </button>
-        <button
-          onClick={() => handleKeyPress('8')}
-          disabled={disabled}
-          className="bg-white border-2 border-gray-300 hover:bg-gray-50 active:bg-gray-200 active:scale-95 disabled:opacity-50 rounded-lg py-3 px-2 font-bold text-lg transition-all duration-75 shadow-sm"
-        >
-          8
-        </button>
-        <button
-          onClick={() => handleKeyPress('9')}
-          disabled={disabled}
-          className="bg-white border-2 border-gray-300 hover:bg-gray-50 active:bg-gray-200 active:scale-95 disabled:opacity-50 rounded-lg py-3 px-2 font-bold text-lg transition-all duration-75 shadow-sm"
-        >
-          9
-        </button>
-        <button
-          onClick={() => handleKeyPress('CLEAR')}
-          disabled={disabled}
-          className="bg-red-500 hover:bg-red-600 active:bg-red-700 active:scale-95 disabled:opacity-50 text-white rounded-lg py-3 px-2 font-bold text-lg transition-all duration-75 shadow-md"
-        >
-          C
-        </button>
-
-        {/* Row 2: 4 5 6 BS */}
-        <button
-          onClick={() => handleKeyPress('4')}
-          disabled={disabled}
-          className="bg-white border-2 border-gray-300 hover:bg-gray-50 active:bg-gray-200 active:scale-95 disabled:opacity-50 rounded-lg py-3 px-2 font-bold text-lg transition-all duration-75 shadow-sm"
-        >
-          4
-        </button>
-        <button
-          onClick={() => handleKeyPress('5')}
-          disabled={disabled}
-          className="bg-white border-2 border-gray-300 hover:bg-gray-50 active:bg-gray-200 active:scale-95 disabled:opacity-50 rounded-lg py-3 px-2 font-bold text-lg transition-all duration-75 shadow-sm"
-        >
-          5
-        </button>
-        <button
-          onClick={() => handleKeyPress('6')}
-          disabled={disabled}
-          className="bg-white border-2 border-gray-300 hover:bg-gray-50 active:bg-gray-200 active:scale-95 disabled:opacity-50 rounded-lg py-3 px-2 font-bold text-lg transition-all duration-75 shadow-sm"
-        >
-          6
-        </button>
-        <button
-          onClick={() => handleKeyPress('BACKSPACE')}
-          disabled={disabled}
-          className="bg-orange-500 hover:bg-orange-600 active:bg-orange-700 active:scale-95 disabled:opacity-50 text-white rounded-lg py-3 px-2 font-bold text-lg transition-all duration-75 shadow-md flex items-center justify-center"
-        >
-          <FontAwesomeIcon icon={faBackspace} className="w-5 h-5" />
-        </button>
-
-        {/* Row 3: 1 2 3 . */}
-        <button
-          onClick={() => handleKeyPress('1')}
-          disabled={disabled}
-          className="bg-white border-2 border-gray-300 hover:bg-gray-50 active:bg-gray-200 active:scale-95 disabled:opacity-50 rounded-lg py-3 px-2 font-bold text-lg transition-all duration-75 shadow-sm"
-        >
-          1
-        </button>
-        <button
-          onClick={() => handleKeyPress('2')}
-          disabled={disabled}
-          className="bg-white border-2 border-gray-300 hover:bg-gray-50 active:bg-gray-200 active:scale-95 disabled:opacity-50 rounded-lg py-3 px-2 font-bold text-lg transition-all duration-75 shadow-sm"
-        >
-          2
-        </button>
-        <button
-          onClick={() => handleKeyPress('3')}
-          disabled={disabled}
-          className="bg-white border-2 border-gray-300 hover:bg-gray-50 active:bg-gray-200 active:scale-95 disabled:opacity-50 rounded-lg py-3 px-2 font-bold text-lg transition-all duration-75 shadow-sm"
-        >
-          3
-        </button>
-        <button
-          onClick={() => handleKeyPress('.')}
-          disabled={disabled}
-          className="bg-blue-500 hover:bg-blue-600 active:bg-blue-700 active:scale-95 disabled:opacity-50 text-white rounded-lg py-3 px-2 font-bold text-lg transition-all duration-75 shadow-md"
-        >
-          .
-        </button>
-
-        {/* Row 4: 0 00 X */}
-        <button
-          onClick={() => handleKeyPress('0')}
-          disabled={disabled}
-          className="col-span-2 bg-white border-2 border-gray-300 hover:bg-gray-50 active:bg-gray-200 active:scale-95 disabled:opacity-50 rounded-lg py-3 px-2 font-bold text-lg transition-all duration-75 shadow-sm"
-        >
-          0
-        </button>
-        <button
-          onClick={() => handleKeyPress('00')}
-          disabled={disabled}
-          className="bg-white border-2 border-gray-300 hover:bg-gray-50 active:bg-gray-200 active:scale-95 disabled:opacity-50 rounded-lg py-3 px-2 font-bold text-lg transition-all duration-75 shadow-sm"
-        >
-          00
-        </button>
-        <button
-          onClick={() => handleKeyPress('CLEAR')}
-          disabled={disabled}
-          className="bg-gray-400 hover:bg-gray-500 active:bg-gray-600 active:scale-95 disabled:opacity-50 text-white rounded-lg py-3 px-2 font-bold text-lg transition-all duration-75 shadow-md flex items-center justify-center"
-        >
-          <FontAwesomeIcon icon={faTimes} className="w-5 h-5" />
-        </button>
+        {['7', '8', '9'].map((label) => digit(label))}
+        {key('C', 'CLEAR', keyStyles.clear)}
+        {['4', '5', '6'].map((label) => digit(label))}
+        {key(<FontAwesomeIcon icon={faBackspace} className="h-6 w-6" />, 'BACKSPACE', keyStyles.erase)}
+        {['1', '2', '3'].map((label) => digit(label))}
+        {digit('.')}
+        {digit('0', 'col-span-2')}
+        {digit('00', 'col-span-2')}
       </div>
     </div>
   );
